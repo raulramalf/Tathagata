@@ -1,0 +1,136 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { geoArea } from 'd3-geo'
+import { ROOT, db } from '../db'
+import { albumTree, locations } from '../hooks'
+import { exportLibrary, importLibrary } from './backup'
+import { demoCount, loadDemo, removeDemo } from './demo'
+import { parseCoords, ringContains, ringToPolygon } from './geo'
+import * as ops from './ops'
+import { toMarkdown } from './text'
+
+const link = (id: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Véase Órbita', marks: [{ type: 'pageLink', attrs: { pageId: id } }] }] }] })
+beforeEach(async () => { for (const t of db.tables) if (t.name !== 'relationTypes') await t.clear() })
+
+describe('páginas y álbumes', () => {
+  it('una página existe una sola vez aunque esté en varios álbumes', async () => {
+    const [a, b] = [await ops.createAlbum({ title: 'A' }), await ops.createAlbum({ title: 'B' })]
+    const p = await ops.createPage({ title: 'Ra' }, a)
+    await ops.place(b, 'page', p)
+    await ops.place(b, 'page', p)
+    expect(await db.pages.count()).toBe(1)
+    expect(await db.placements.where('refId' as never).equals(p as never).count().catch(() => db.placements.filter((x) => x.refId === p).count())).toBe(2)
+    await ops.unplace(a, 'page', p)
+    expect(await db.pages.get(p)).toBeTruthy()
+    expect(ops.pagesInAlbum(b, await db.placements.toArray()).has(p)).toBe(true)
+  })
+  it('impide ciclos y rescata los subálbumes al eliminar el padre', async () => {
+    const a = await ops.createAlbum({ title: 'A' }), b = await ops.createAlbum({ title: 'B' }, a), c = await ops.createAlbum({ title: 'C' }, b)
+    await expect(ops.place(c, 'album', a)).rejects.toThrow()
+    await expect(ops.place(a, 'album', a)).rejects.toThrow()
+    await ops.deleteAlbum(a)
+    const pl = await db.placements.toArray()
+    expect(pl.find((x) => x.refId === b)?.parentId).toBe(ROOT)
+    expect(ops.descendantAlbums(b, pl).has(c)).toBe(true)
+  })
+  it('muestra todas las ubicaciones', async () => {
+    const a = await ops.createAlbum({ title: 'A' }), b = await ops.createAlbum({ title: 'B' }, a), p = await ops.createPage({}, b)
+    await ops.place(a, 'page', p)
+    const pl = await db.placements.toArray()
+    expect(locations('page', p, albumTree(await db.albums.toArray(), pl), pl).map((l) => l.label)).toEqual(['A', 'A → B'])
+  })
+  it('reordena', async () => {
+    const a = await ops.createAlbum(), [p, q] = [await ops.createPage({}, a), await ops.createPage({}, a)]
+    await ops.movePlacement((await db.placements.get(ops.placementId(a, 'page', q)))!, -1)
+    const l = await db.placements.where('parentId').equals(a).sortBy('order')
+    expect(l.map((x) => x.refId)).toEqual([q, p])
+  })
+})
+
+describe('enlaces, búsqueda y borrado', () => {
+  it('conserva la visibilidad de los enlaces al volver a guardar', async () => {
+    const a = await ops.createPage({ title: 'A' }), b = await ops.createPage({ title: 'B' })
+    await ops.saveContent(a, link(b))
+    expect((await db.links.toArray())[0].visible).toBe(false)
+    await db.links.update(ops.linkId(a, b), { visible: true })
+    await ops.saveContent(a, link(b))
+    expect((await db.links.toArray()).map((l) => l.visible)).toEqual([true])
+    await ops.saveContent(a, ops.EMPTY_DOC)
+    expect(await db.links.count()).toBe(0)
+  })
+  it('busca sin acentos en título y contenido, con el título primero', async () => {
+    const a = await ops.createPage({ title: 'Otra' }), b = await ops.createPage({ title: 'Órbita' })
+    await ops.saveContent(a, link(b))
+    expect(await ops.searchPages('orbita')).toEqual([b, a])
+    expect(await ops.searchPages('nada')).toEqual([])
+  })
+  it('eliminar una página no deja restos', async () => {
+    await loadDemo()
+    const [id] = await db.pages.toCollection().primaryKeys()
+    await ops.deletePage(id)
+    for (const t of ['links', 'relations', 'placements', 'placeRefs', 'contents']) expect(JSON.stringify(await db.table(t).toArray()).includes(`"refId":"${id}"`) || !!(await db.table(t).filter((x) => x.from === id || x.to === id || x.id === id).count())).toBe(false)
+  })
+  it('los ejemplos se eliminan por completo', async () => {
+    await loadDemo()
+    expect(await demoCount()).toBe(6)
+    expect(await db.links.count()).toBeGreaterThan(4)
+    await removeDemo()
+    for (const t of ['pages', 'contents', 'albums', 'placements', 'relations', 'links', 'places', 'placeRefs']) expect([t, await db.table(t).count()]).toEqual([t, 0])
+  })
+  it('solo descarta imágenes sin uso', async () => {
+    const img = async () => ops.storeImage(new File(['x'], 'x.png', { type: 'image/png' }))
+    const [used, cover, lost] = [await img(), await img(), await img()]
+    await ops.createPage({ coverId: cover }, undefined, { type: 'doc', content: [{ type: 'storedImage', attrs: { imageId: used } }] })
+    expect(await ops.collectImages()).toBe(0)
+    expect(await ops.collectImages(0)).toBe(1)
+    expect(await db.images.get(lost)).toBeUndefined()
+  })
+})
+
+describe('copias de seguridad', () => {
+  it('recupera todo, incluidas las imágenes', async () => {
+    await loadDemo()
+    const id = await ops.storeImage(new File([new Uint8Array([1, 2, 250])], 'a.png', { type: 'image/png' }))
+    const before = await Promise.all(db.tables.filter((t) => t.name !== 'images').map((t) => t.toArray()))
+    const zip = await exportLibrary()
+    for (const t of db.tables) await t.clear()
+    await importLibrary(zip, 'reemplazar')
+    expect(await Promise.all(db.tables.filter((t) => t.name !== 'images').map((t) => t.toArray()))).toEqual(before)
+    expect([...new Uint8Array(await (await db.images.get(id))!.blob.arrayBuffer())]).toEqual([1, 2, 250])
+  })
+  it('al fusionar gana la versión más reciente y no se pierde lo local', async () => {
+    const a = await ops.createPage({ title: 'Vieja' })
+    const zip = await exportLibrary()
+    await db.pages.update(a, { title: 'Nueva', updatedAt: Date.now() + 1000 })
+    await ops.createPage({ title: 'Local' })
+    await importLibrary(zip, 'fusionar')
+    expect((await db.pages.toArray()).map((p) => p.title).sort()).toEqual(['Local', 'Nueva'])
+  })
+  it('un archivo dañado no borra nada', async () => {
+    await ops.createPage()
+    await expect(importLibrary(new Blob(['basura']), 'reemplazar')).rejects.toThrow()
+    expect(await db.pages.count()).toBe(1)
+  })
+  it('convierte a Markdown', () => {
+    const md = toMarkdown({ type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'T' }] }, ...link('x').content,
+      { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'uno ', marks: [{ type: 'bold' }] }] }] }] }] }, () => 'x.md', String)
+    expect(md).toBe('## T\n\n[Véase Órbita](x.md)\n\n- **uno** ')
+  })
+})
+
+describe('geografía', () => {
+  it('acepta zonas dibujadas en cualquier sentido', () => {
+    const r: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]]
+    for (const x of [r, [...r].reverse()]) {
+      expect(geoArea(ringToPolygon(x))).toBeLessThan(1)
+      expect(ringContains(x, [5, 5])).toBe(true)
+      expect(ringContains(x, [50, 5])).toBe(false)
+    }
+  })
+  it('lee coordenadas', () => {
+    expect(parseCoords('27.98, 86.92')).toEqual([86.92, 27.98])
+    expect(parseCoords('27,98 86,92')).toEqual([86.92, 27.98])
+    expect(parseCoords('Lhasa')).toBeNull()
+    expect(parseCoords('120, 10')).toBeNull()
+  })
+})

@@ -1,0 +1,86 @@
+import type { JSONContent } from '@tiptap/core'
+
+export const normalize = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+/** Orden de coincidencia: exacta, por el principio, por el principio de una palabra, en cualquier parte. */
+export function matchRank(title: string, query: string) {
+  const t = normalize(title), q = normalize(query.trim())
+  return t === q ? 0 : t.startsWith(q) ? 1 : t.includes(` ${q}`) ? 2 : 3
+}
+
+export function walk(node: JSONContent | undefined, fn: (n: JSONContent) => void) {
+  if (!node) return
+  fn(node)
+  node.content?.forEach((c) => walk(c, fn))
+}
+
+const BLOCKS = new Set(['paragraph', 'heading', 'tableCell', 'tableHeader', 'codeBlock', 'listItem', 'hardBreak'])
+
+export function plainText(doc: JSONContent | undefined): string {
+  let out = ''
+  walk(doc, (n) => {
+    if (n.type && BLOCKS.has(n.type)) out += ' '
+    if (n.text) out += n.text
+  })
+  return out.replace(/\s+/g, ' ').trim()
+}
+
+export function linkedPages(doc: JSONContent | undefined): string[] {
+  const ids = new Set<string>()
+  walk(doc, (n) => n.marks?.forEach((m) => {
+    if (m.type === 'pageLink' && m.attrs?.pageId) ids.add(m.attrs.pageId)
+  }))
+  return [...ids]
+}
+
+export function usedImages(doc: JSONContent | undefined): string[] {
+  const ids: string[] = []
+  walk(doc, (n) => { if (n.type === 'storedImage' && n.attrs?.imageId) ids.push(n.attrs.imageId) })
+  return ids
+}
+
+export const slug = (s: string) => normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'pagina'
+
+/** Exporta el contenido a Markdown: formato abierto y legible sin la aplicación. */
+export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | undefined, imagePath: (id: string) => string): string {
+  const inline = (nodes: JSONContent[] = []): string => nodes.map((n) => {
+    if (n.type === 'hardBreak') return '  \n'
+    if (n.type === 'storedImage') return `![${n.attrs?.alt ?? ''}](${imagePath(n.attrs?.imageId)})`
+    let t = n.text ?? ''
+    if (!t.trim()) return t
+    const [, pre, core, post] = t.match(/^(\s*)([\s\S]*?)(\s*)$/)!
+    t = core
+    for (const m of n.marks ?? []) {
+      if (m.type === 'code') t = `\`${t}\``
+      if (m.type === 'bold') t = `**${t}**`
+      if (m.type === 'italic') t = `*${t}*`
+      if (m.type === 'strike') t = `~~${t}~~`
+      if (m.type === 'link') t = `[${t}](${m.attrs?.href})`
+      if (m.type === 'pageLink') { const p = pagePath(m.attrs?.pageId); if (p) t = `[${t}](${p})` }
+    }
+    return pre + t + post
+  }).join('')
+  const indent = (s: string, pad: string) => s.split('\n').map((l, i) => (i && l ? pad + l : l)).join('\n')
+  const block = (n: JSONContent): string => {
+    const kids = () => (n.content ?? []).map(block).join('\n\n')
+    switch (n.type) {
+      case 'heading': return `${'#'.repeat(n.attrs?.level ?? 1)} ${inline(n.content)}`
+      case 'paragraph': return inline(n.content)
+      case 'blockquote': return kids().split('\n').map((l) => `> ${l}`).join('\n')
+      case 'codeBlock': return `\`\`\`\n${(n.content ?? []).map((c) => c.text).join('')}\n\`\`\``
+      case 'horizontalRule': return '---'
+      case 'storedImage': return inline([n])
+      case 'bulletList': return (n.content ?? []).map((li) => `- ${indent((li.content ?? []).map(block).join('\n'), '  ')}`).join('\n')
+      case 'orderedList': return (n.content ?? []).map((li, i) => `${i + 1}. ${indent((li.content ?? []).map(block).join('\n'), '   ')}`).join('\n')
+      case 'table': {
+        const rows = (n.content ?? []).map((r) => (r.content ?? []).map((c) =>
+          (c.content ?? []).map(block).join(' ').replace(/\n/g, ' ').replace(/\|/g, '\\|')))
+        if (!rows.length) return ''
+        const line = (r: string[]) => `| ${r.join(' | ')} |`
+        return [line(rows[0]), line(rows[0].map(() => '---')), ...rows.slice(1).map(line)].join('\n')
+      }
+      default: return kids()
+    }
+  }
+  return block(doc)
+}

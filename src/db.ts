@@ -1,0 +1,153 @@
+import Dexie, { type Table } from 'dexie'
+import type { JSONContent } from '@tiptap/core'
+
+export type Kind = 'page' | 'album'
+export const ROOT = 'root'
+
+/** Ficha: metadatos ligeros. El texto vive en `contents` para que los listados no lo carguen. */
+export interface Page {
+  id: string
+  title: string
+  subtitle: string
+  tagIds: string[]
+  color: string
+  coverId?: string
+  templateId: string
+  fields: { name: string; value: string }[]
+  excerpt: string
+  createdAt: number
+  updatedAt: number
+}
+export interface Content {
+  id: string
+  doc: JSONContent
+  /** Texto normalizado (minúsculas, sin acentos) para la búsqueda. */
+  text: string
+}
+export interface Album {
+  id: string
+  title: string
+  description: string
+  color: string
+  coverId?: string
+  createdAt: number
+  updatedAt: number
+}
+/** Referencia desde un álbum (o la raíz) a una página u otro álbum. Nunca contiene copias. */
+export interface Placement {
+  id: string
+  parentId: string
+  kind: Kind
+  refId: string
+  order: number
+}
+export interface Tag { id: string; name: string; color: string }
+export interface RelationType { id: string; name: string; color: string; directed: boolean }
+export interface Relation {
+  id: string
+  from: string
+  to: string
+  typeId: string
+  description: string
+  visible: boolean
+}
+/** Hipervínculo detectado en el contenido. `visible` decide si se dibuja en el atlas. */
+export interface Link { id: string; from: string; to: string; visible: boolean }
+export type Ring = [number, number][]
+export type Scale = 'territorio' | 'localidad' | 'edificio'
+export interface Place {
+  id: string
+  name: string
+  description: string
+  color: string
+  scale: Scale
+  /** Un lugar puede ser un punto, o una zona formada por países y/o trazados propios. */
+  point?: [number, number]
+  countries: string[]
+  rings: Ring[]
+  createdAt: number
+  updatedAt: number
+}
+export interface PlaceRef { id: string; placeId: string; kind: Kind; refId: string }
+export interface StoredImage { id: string; name: string; type: string; blob: Blob; createdAt: number }
+export interface Template {
+  id: string
+  name: string
+  builtin?: boolean
+  cover: 'ninguna' | 'banda' | 'lateral'
+  columns: 1 | 2 | 3
+  font: 'serif' | 'sans'
+  width: 'estrecha' | 'media' | 'ancha'
+  fields: 'arriba' | 'lateral' | 'oculta'
+}
+export interface SavedView {
+  id: string
+  section: 'paginas' | 'nodos' | 'mapa'
+  name: string
+  config: unknown
+  createdAt: number
+}
+export interface Position { id: string; x: number; y: number }
+
+export class Library extends Dexie {
+  pages!: Table<Page, string>
+  contents!: Table<Content, string>
+  albums!: Table<Album, string>
+  placements!: Table<Placement, string>
+  tags!: Table<Tag, string>
+  relations!: Table<Relation, string>
+  relationTypes!: Table<RelationType, string>
+  links!: Table<Link, string>
+  places!: Table<Place, string>
+  placeRefs!: Table<PlaceRef, string>
+  images!: Table<StoredImage, string>
+  templates!: Table<Template, string>
+  views!: Table<SavedView, string>
+  positions!: Table<Position, string>
+
+  constructor(name = 'tathagata') {
+    super(name)
+    this.version(1).stores({
+      pages: 'id, title, updatedAt, *tagIds',
+      contents: 'id',
+      albums: 'id, title',
+      placements: 'id, parentId, [kind+refId]',
+      tags: 'id, name',
+      relations: 'id, from, to, typeId',
+      relationTypes: 'id',
+      links: 'id, from, to',
+      places: 'id, name',
+      placeRefs: 'id, placeId, [kind+refId]',
+      images: 'id',
+      templates: 'id',
+      views: 'id, section',
+      positions: 'id',
+    })
+    this.on('populate', () => {
+      this.relationTypes.bulkAdd(DEFAULT_RELATIONS)
+    })
+  }
+}
+
+export const DEFAULT_RELATIONS: RelationType[] = [
+  { id: 'relacionado', name: 'relacionado con', color: '#7c88a6', directed: false },
+  { id: 'influencia', name: 'influencia', color: '#d9442c', directed: true },
+  { id: 'representacion', name: 'representación de', color: '#d99a12', directed: true },
+  { id: 'pertenece', name: 'pertenece a', color: '#2f63d0', directed: true },
+  { id: 'contraste', name: 'contraste con', color: '#9a3f86', directed: false },
+]
+
+const tpl = (id: string, name: string, o: Partial<Template>): Template => ({
+  id, name, builtin: true, cover: 'banda', columns: 1, font: 'serif', width: 'media', fields: 'arriba', ...o,
+})
+export const TEMPLATES: Template[] = [
+  tpl('ficha', 'Ficha sencilla', { cover: 'ninguna' }),
+  tpl('portada', 'Portada con imagen', {}),
+  tpl('enciclopedia', 'Enciclopedia', { cover: 'lateral', fields: 'lateral', width: 'ancha' }),
+  tpl('columnas', 'Columnas', { columns: 2, width: 'ancha', font: 'sans' }),
+]
+
+/** Pigmentos tradicionales: lapislázuli, cinabrio, malaquita, oropimente, índigo, granza, azurita, tierra. */
+export const COLORS = ['#2450b2', '#d9442c', '#1f8a70', '#d99a12', '#3d3a8c', '#a83262', '#2b8fc0', '#8a5a3c']
+
+export const db = new Library()

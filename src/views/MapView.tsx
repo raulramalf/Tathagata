@@ -1,0 +1,474 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { geoCentroid, geoContains, geoDistance, geoGraticule, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
+import { feature } from 'topojson-client'
+import type { Topology } from 'topojson-specification'
+import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson'
+import { FileText, Folder, Globe, Hand, Landmark, Map as MapIcon, MapPin, Minus, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
+import url110 from 'world-atlas/countries-110m.json?url'
+import url50 from 'world-atlas/countries-50m.json?url'
+import url10 from 'world-atlas/countries-10m.json?url'
+import urlCities from '../geo/cities.json?url'
+import namesEs from '../geo/countries-es.json'
+import { COLORS, db, type Place, type Ring, type Scale } from '../db'
+import { NO_FILTER, compare, pageFilter, useAlbums, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
+import { descendantAlbums, deletePlace, linkPlace, savePlace, uid } from '../lib/ops'
+import { parseCoords, ringContains, ringToPolygon } from '../lib/geo'
+import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
+import { normalize } from '../lib/text'
+import { Colors, Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
+
+interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number }
+type City = [name: string, lon: number, lat: number, pop: number, cc: string]
+interface Cam { lon: number; lat: number; k: number }
+interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; cam: Cam }
+type Tool = 'explorar' | 'punto' | 'zona' | 'paises'
+type Draft = Omit<Place, 'createdAt' | 'updatedAt'>
+const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, cam: { lon: 60, lat: 25, k: 0 } }
+const MAX = 4_000_000
+let memory = START
+
+const cache = new Map<string, Promise<Country[]>>()
+function loadCountries(url: string) {
+  if (!cache.has(url)) cache.set(url, fetch(url).then((r) => r.json()).then((topo: Topology) => {
+    const fc = feature(topo, topo.objects.countries as any) as unknown as { features: Feature<Polygon | MultiPolygon, { name: string }>[] }
+    return fc.features.map((f) => {
+      const id = f.id ? String(f.id) : f.properties.name
+      const center = geoCentroid(f) as Pt
+      let radius = 0
+      const rings = f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.map((p) => p[0])
+      for (const r of rings) for (const p of r) radius = Math.max(radius, geoDistance(center, p as Pt))
+      return { id, name: (namesEs as Record<string, string>)[id] ?? f.properties.name, geometry: f.geometry, center, radius }
+    })
+  }).catch((e) => { cache.delete(url); throw e }))
+  return cache.get(url)!
+}
+
+const SCALES: Record<Scale, string> = { territorio: 'Territorio', localidad: 'Localidad', edificio: 'Edificio o lugar concreto' }
+/** Aumento (respecto al globo completo) a partir del cual se rotula cada escala. */
+const LABEL_AT: Record<Scale, number> = { territorio: 1, localidad: 2.5, edificio: 12 }
+const blank = (): Draft => ({ id: uid(), name: '', description: '', color: COLORS[1], scale: 'territorio', countries: [], rings: [] })
+
+export function MapView() {
+  const [params, setParams] = useSearchParams()
+  const places = usePlaces(), pages = usePages() ?? [], albums = useAlbums() ?? [], placements = usePlacements() ?? []
+  const refs = useLiveQuery(() => db.placeRefs.toArray()) ?? []
+  const [c, setC] = useState(memory)
+  const [tool, setTool] = useState<Tool>('explorar')
+  const [draft, setDraft] = useState<Draft | null>(null)
+  const [path, setPath] = useState<Ring>([]) // trazo en curso
+  const [freehand, setFreehand] = useState(false)
+  const [form, setForm] = useState(false)
+  const [found, setFound] = useState<string[]>([])
+  const [spot, setSpot] = useState<Country | null>(null)
+  const [panel, setPanel] = useState(innerWidth > 900)
+  const [picking, setPicking] = useState(false)
+  const [q, setQ] = useState('')
+  const [error, setError] = useState('')
+  const [geo, setGeo] = useState<{ low?: Country[]; mid?: Country[]; high?: Country[]; cities?: City[] }>({})
+  const set = (x: Partial<Config>) => setC((o) => ({ ...o, ...x }))
+  useEffect(() => { memory = c }, [c])
+
+  const visible = useMemo(() => {
+    if (!c.filter.albumId && !c.filter.tagIds.length) return places ?? []
+    const ok = pageFilter(c.filter, placements)
+    const inside = c.filter.albumId && !c.filter.tagIds.length ? descendantAlbums(c.filter.albumId, placements) : new Set<string>()
+    const good = new Set(pages.filter(ok).map((p) => p.id))
+    const ids = new Set(refs.filter((r) => (r.kind === 'page' ? good.has(r.refId) : inside.has(r.refId))).map((r) => r.placeId))
+    return (places ?? []).filter((p) => ids.has(p.id))
+  }, [places, pages, placements, refs, c.filter])
+
+  /* ---------- Lienzo ---------- */
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const cam = useRef<Cam>({ ...c.cam })
+  const frame = useRef(0)
+  const moving = useRef(false)
+  const idle = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const pointer = useRef<Pt | null>(null)
+  const vertex = useRef<[number, number] | null>(null)
+  const stroke = useRef<Ring | null>(null)
+  const scaleBar = useRef<HTMLDivElement>(null)
+  const size = (): Pt => { const r = canvas.current!.getBoundingClientRect(); return [r.width, r.height] }
+  const base = () => { const [w, h] = size(); return c.flat ? w / 6.4 : Math.min(w, h) * 0.45 }
+  const projection = (): GeoProjection => {
+    const [w, h] = size(), { lon, lat, k } = cam.current
+    const p = c.flat ? geoMercator().rotate([-lon, 0]).center([0, lat]) : geoOrthographic().rotate([-lon, -lat])
+    return p.scale(k).translate([w / 2, h / 2]).clipExtent([[-20, -20], [w + 20, h + 20]]).precision(0.4)
+  }
+  const locate = (p: Pt): Pt | null => {
+    const [w, h] = size()
+    if (!c.flat && Math.hypot(p[0] - w / 2, p[1] - h / 2) > cam.current.k) return null
+    const g = projection().invert!(p)
+    return g && isFinite(g[0]) && isFinite(g[1]) ? [g[0], g[1]] : null
+  }
+  const clampCam = () => {
+    const m = cam.current
+    m.lon = ((m.lon + 540) % 360) - 180
+    m.lat = Math.max(c.flat ? -80 : -90, Math.min(c.flat ? 82 : 90, m.lat))
+    m.k = Math.max(base() * 0.8, Math.min(MAX, m.k))
+  }
+
+  const draw = () => {
+    frame.current = 0
+    const cv = canvas.current
+    if (!cv) return
+    if (!cam.current.k) cam.current.k = base()
+    const g = cv.getContext('2d')!, d = devicePixelRatio || 1, [w, h] = size(), { lon, lat, k } = cam.current
+    const proj = projection(), path2 = geoPath(proj, g), zoom = k / base(), here: Pt = [lon, lat]
+    const diag = Math.hypot(w, h) / 2
+    const reach = c.flat ? (diag / k > 1 ? 4 : (diag / k) * 1.2) : Math.asin(Math.min(1, diag / k)) + 0.02
+    const near = (p: Pt, r = 0) => geoDistance(here, p) <= reach + r
+    const col = Object.fromEntries(['sea', 'land', 'border', 'ink', 'bg', 'grid'].map((n) => [n, cssVar(`--${n}`)]))
+    const fill = (geom: any, style: string, alpha = 1) => { g.beginPath(); path2(geom); g.globalAlpha = alpha; g.fillStyle = style; g.fill(); g.globalAlpha = 1 }
+    const line = (style: string, width: number) => { g.strokeStyle = style; g.lineWidth = width; g.stroke() }
+
+    g.setTransform(d, 0, 0, d, 0, 0)
+    g.clearRect(0, 0, w, h)
+    if (c.flat) { g.fillStyle = col.sea; g.fillRect(0, 0, w, h) } else fill({ type: 'Sphere' }, col.sea)
+    const stepDeg = zoom < 3 ? 15 : zoom < 12 ? 5 : zoom < 40 ? 1 : 0
+    if (stepDeg) { g.beginPath(); path2(geoGraticule().step([stepDeg, stepDeg]).extent([[lon - 180, -85], [lon + 180, 85.01]])()); line(col.grid, 0.6) }
+
+    const rough = moving.current
+    const set3 = zoom > 6 && geo.high && !(rough && zoom < 25) ? geo.high : zoom > 1.6 && geo.mid ? geo.mid : rough ? geo.low : geo.mid ?? geo.low
+    const list = (set3 ?? geo.low ?? []).filter((x) => near(x.center, x.radius))
+    for (const x of list) { g.beginPath(); path2(x.geometry); g.fillStyle = col.land; g.fill(); line(c.borders ? col.border : col.land, c.borders ? 0.8 : 1) }
+
+    const editing = draft && tool !== 'explorar' ? draft : null
+    const byCountry = new Map<string, Country[]>()
+    for (const x of list) byCountry.set(x.id, [...(byCountry.get(x.id) ?? []), x])
+    const paint = (p: Pick<Place, 'countries' | 'rings' | 'color'>, strong: boolean) => {
+      const shapes: any[] = [...p.countries.flatMap((id) => byCountry.get(id) ?? []).map((x) => x.geometry), ...p.rings.filter((r) => r.length > 2).map(ringToPolygon)]
+      for (const s of shapes) { fill(s, p.color, strong ? 0.5 : 0.32); line(p.color, strong ? 3 : 1.6) }
+    }
+    for (const p of visible) if (p.id !== editing?.id) paint(p, found.includes(p.id))
+    if (editing) paint(editing, true)
+
+    /* Rótulos: se descartan los que se solaparían. */
+    const boxes: [number, number, number, number][] = []
+    const label = (text: string, x: number, y: number, font: string, color: string, force = false) => {
+      g.font = font
+      const tw = g.measureText(text).width / 2 + 4, b: [number, number, number, number] = [x - tw, y - 11, x + tw, y + 5]
+      if (!force && boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) return
+      boxes.push(b)
+      g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = col.bg; g.lineWidth = 3.5; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y)
+    }
+    const at = (p: Pt) => { if (!near(p)) return null; const s = proj(p); return s && s[0] > 0 && s[1] > 0 && s[0] < w && s[1] < h ? s : null }
+    const family = '"Alegreya Sans", sans-serif'
+    for (const p of [...visible].sort((a, b) => +found.includes(b.id) - +found.includes(a.id))) {
+      if (p.id === editing?.id) continue
+      const on = found.includes(p.id)
+      if (p.point) {
+        const s = at(p.point)
+        if (!s) continue
+        const r = on ? 8 : zoom >= LABEL_AT[p.scale] ? 6 : 3.5
+        g.beginPath(); g.arc(s[0], s[1], r, 0, 7); g.fillStyle = p.color; g.fill(); line(col.bg, 2)
+        if (on || zoom >= LABEL_AT[p.scale]) label(p.name, s[0], s[1] - r - 6, `700 15px ${family}`, col.ink, on)
+      } else {
+        const center = centerOf(p, geo.low)
+        const s = center && at(center)
+        if (s) label(p.name, s[0], s[1], `700 16px ${family}`, col.ink, on)
+      }
+    }
+    if (c.borders && !rough) for (const x of [...list].sort((a, b) => b.radius - a.radius)) {
+      if (x.radius * k < 40 || zoom > 60) continue
+      const s = at(x.center)
+      if (s) label(x.name, s[0], s[1], `500 13px ${family}`, col.ink)
+    }
+    if (c.cities && geo.cities && zoom > 2.2 && !rough) {
+      const min = zoom < 5 ? 4e6 : zoom < 12 ? 1e6 : zoom < 30 ? 3e5 : 0
+      let n = 0
+      for (const t of geo.cities) {
+        if (t[3] < min || n > 90) break
+        const s = at([t[1], t[2]])
+        if (!s) continue
+        n++
+        g.beginPath(); g.arc(s[0], s[1], 2, 0, 7); g.fillStyle = col.ink; g.fill()
+        label(t[0], s[0], s[1] - 7, `400 13px ${family}`, col.ink)
+      }
+    }
+
+    if (editing) {
+      const dots = (r: Ring) => r.forEach((p) => { const s = at(p); if (s) { g.beginPath(); g.arc(s[0], s[1], 5, 0, 7); g.fillStyle = col.bg; g.fill(); line(editing.color, 2.5) } })
+      const live = stroke.current ?? path
+      if (live.length) {
+        const cursor = pointer.current && !stroke.current && !freehand ? locate(pointer.current) : null
+        g.beginPath(); path2({ type: 'LineString', coordinates: cursor ? [...live, cursor] : live }); line(editing.color, 2.5)
+        if (!stroke.current) dots(live)
+      }
+      if (tool === 'zona' && !freehand && !path.length) editing.rings.filter((r) => r.length < 150).forEach(dots)
+      if (editing.point) { const s = at(editing.point); if (s) { g.beginPath(); g.arc(s[0], s[1], 8, 0, 7); g.fillStyle = editing.color; g.fill(); line(col.bg, 2.5) } }
+    }
+    if (scaleBar.current) {
+      const kmPx = 6371 / k * (c.flat ? Math.cos(lat * Math.PI / 180) : 1), raw = kmPx * 140, p10 = 10 ** Math.floor(Math.log10(raw))
+      const km = [5, 2, 1].map((m) => m * p10).find((m) => m <= raw) ?? p10
+      scaleBar.current.style.width = `${km / kmPx}px`
+      scaleBar.current.textContent = km >= 1 ? `${km.toLocaleString('es')} km` : `${Math.round(km * 1000)} m`
+    }
+  }
+  const drawRef = useRef(draw)
+  drawRef.current = draw
+  const redraw = () => { frame.current ||= requestAnimationFrame(() => drawRef.current()) }
+  const motion = () => {
+    moving.current = true
+    clearTimeout(idle.current)
+    idle.current = setTimeout(() => { moving.current = false; set({ cam: { ...cam.current } }); redraw() }, 160)
+    redraw()
+  }
+
+  const fly = useRef(0)
+  const flyTo = (to: Partial<Cam>) => {
+    cancelAnimationFrame(fly.current)
+    if (!cam.current.k) cam.current.k = base()
+    const from = { ...cam.current }, end = { ...from, ...to }, t0 = performance.now()
+    const dLon = ((end.lon - from.lon + 540) % 360) - 180
+    const ms = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 900
+    const go = (now: number) => {
+      const t = ms ? Math.max(0, Math.min(1, (now - t0) / ms)) : 1, e = t * t * (3 - 2 * t)
+      cam.current = { lon: from.lon + dLon * e, lat: from.lat + (end.lat - from.lat) * e, k: Math.exp(Math.log(from.k) + (Math.log(end.k) - Math.log(from.k)) * e) }
+      clampCam(); motion()
+      if (t < 1) fly.current = requestAnimationFrame(go)
+    }
+    fly.current = requestAnimationFrame(go)
+  }
+  const show = (p: Place) => {
+    setFound([p.id]); setSpot(null)
+    if (p.point) return flyTo({ lon: p.point[0], lat: p.point[1], k: base() * { territorio: 4, localidad: 12, edificio: 60 }[p.scale] })
+    const center = centerOf(p, geo.low)
+    if (!center) return
+    let r = 0.02
+    for (const ring of p.rings) for (const v of ring) r = Math.max(r, geoDistance(center, v))
+    for (const x of geo.low ?? []) if (p.countries.includes(x.id)) r = Math.max(r, geoDistance(center, x.center) + Math.min(x.radius, 0.6))
+    const [w, h] = size()
+    flyTo({ lon: center[0], lat: center[1], k: Math.max(base(), (Math.min(w, h) * 0.36) / Math.sin(Math.min(r, 1.5))) })
+  }
+
+  /* ---------- Edición ---------- */
+  const begin = (t: Tool, from?: Place) => {
+    setFound([]); setSpot(null); setPath([]); setFreehand(false)
+    setDraft(from ? { ...from } : { ...blank(), scale: t === 'punto' ? 'localidad' : 'territorio' })
+    setTool(t)
+    if (innerWidth <= 900) setPanel(false)
+  }
+  const cancel = () => { setTool('explorar'); setDraft(null); setPath([]); setForm(false); stroke.current = null }
+  const close = (ring: Ring) => {
+    if (ring.length < 3) return
+    setDraft((x) => x && { ...x, rings: [...x.rings, ring] })
+    setPath([])
+  }
+  const hasShape = !!draft && (!!draft.point || draft.countries.length > 0 || draft.rings.length > 0 || path.length > 2)
+  const finish = () => { if (path.length > 2) close(path); setForm(true) }
+
+  const countryAt = (p: Pt) => (geo.mid ?? geo.low ?? []).find((x) => geoDistance(p, x.center) <= x.radius && geoContains(x.geometry, p))
+
+  const handlers = useRef<Handlers>(null!)
+  handlers.current = {
+    grab: (p) => {
+      if (tool !== 'zona' || !draft) return false
+      if (freehand) { const g = locate(p); stroke.current = g ? [g] : []; return true }
+      if (path.length) return false
+      const proj = projection(), reach = c.flat ? 4 : Math.PI / 2
+      for (const [i, r] of draft.rings.entries()) for (const [j, v] of r.entries()) {
+        const s = geoDistance([cam.current.lon, cam.current.lat], v) < reach ? proj(v) : null
+        if (s && Math.hypot(s[0] - p[0], s[1] - p[1]) < 12) { vertex.current = [i, j]; return true }
+      }
+      return false
+    },
+    drag: (p) => {
+      const g = locate(p)
+      if (!g) return
+      if (stroke.current) { stroke.current.push(g); redraw() }
+      else if (vertex.current) { const [i, j] = vertex.current; setDraft((x) => x && { ...x, rings: x.rings.map((r, a) => (a === i ? r.map((v, b) => (b === j ? g : v)) : r)) }) }
+    },
+    drop: () => {
+      vertex.current = null
+      if (!stroke.current) return
+      const s = stroke.current, every = Math.max(1, Math.floor(s.length / 120))
+      stroke.current = null
+      close(s.filter((_, i) => i % every === 0))
+      redraw()
+    },
+    pan: (dx, dy) => {
+      cancelAnimationFrame(fly.current)
+      const deg = 57.2958 / cam.current.k, cos = Math.max(0.2, Math.cos(cam.current.lat / 57.2958))
+      cam.current.lon -= (dx * deg) / (c.flat ? 1 : cos)
+      cam.current.lat += dy * deg * (c.flat ? cos : 1)
+      clampCam(); motion()
+    },
+    zoom: (at, f) => {
+      cancelAnimationFrame(fly.current)
+      const a = locate(at)
+      cam.current.k *= f
+      clampCam()
+      const b = locate(at)
+      if (a && b) {
+        const dLon = ((a[0] - b[0] + 540) % 360) - 180
+        if (Math.abs(dLon) < 40) { cam.current.lon += dLon; cam.current.lat += a[1] - b[1]; clampCam() }
+      }
+      motion()
+    },
+    hover: (p) => { pointer.current = p; if (path.length) redraw() },
+    click: (p) => {
+      const g = locate(p)
+      if (!g) { setFound([]); setSpot(null); return }
+      if (tool === 'punto') return setDraft((x) => x && { ...x, point: g })
+      if (tool === 'zona') {
+        if (freehand) return
+        const first = path.length > 2 && projection()(path[0])
+        if (first && Math.hypot(first[0] - p[0], first[1] - p[1]) < 14) return close(path)
+        return setPath((r) => [...r, g])
+      }
+      if (tool === 'paises') {
+        const x = countryAt(g)
+        if (x) setDraft((o) => o && { ...o, countries: o.countries.includes(x.id) ? o.countries.filter((i) => i !== x.id) : [...o.countries, x.id] })
+        return
+      }
+      const proj = projection()
+      const points = visible.filter((v) => {
+        if (!v.point || (!c.flat && geoDistance([cam.current.lon, cam.current.lat], v.point) > Math.PI / 2)) return false
+        const s = proj(v.point)
+        return s && Math.hypot(s[0] - p[0], s[1] - p[1]) < 14
+      })
+      const country = countryAt(g)
+      const areas = points.length ? [] : visible.filter((v) => v.rings.some((r) => ringContains(r, g)) || (country && v.countries.includes(country.id)))
+      setFound([...points, ...areas].map((v) => v.id))
+      setSpot(country ?? null)
+      setPanel(true)
+    },
+  }
+
+  useEffect(() => {
+    const cv = canvas.current!
+    const off = [attachGestures(cv, () => handlers.current), fitCanvas(cv, () => { if (cam.current.k) clampCam(); redraw() }), onTheme(redraw)]
+    let live = true
+    const put = (x: typeof geo) => live && setGeo((o) => ({ ...o, ...x }))
+    loadCountries(url110).then((low) => put({ low }))
+      .then(() => Promise.all([loadCountries(url50).then((mid) => put({ mid })), fetch(urlCities).then((r) => r.json()).then((cities) => put({ cities }))]))
+      .catch(() => live && setError('No se pudo cargar el mapa. Abre la aplicación una vez con conexión para guardarlo en este dispositivo.'))
+    return () => { live = false; off.forEach((f) => f()); clearTimeout(idle.current); cancelAnimationFrame(frame.current); cancelAnimationFrame(fly.current); frame.current = 0 }
+  }, [])
+  // El detalle máximo (3,5 MB) solo se carga al acercarse.
+  const deep = c.cam.k > 0 && !!canvas.current && c.cam.k / base() > 5
+  useEffect(() => { if (deep && !geo.high) loadCountries(url10).then((high) => setGeo((o) => ({ ...o, high }))).catch(() => {}) }, [deep])
+  useEffect(redraw)
+  useEffect(() => {
+    const id = params.get('lugar')
+    const p = id && places?.find((x) => x.id === id)
+    if (p && geo.low) { show(p); setParams({}, { replace: true }) }
+  }, [params, places, geo.low])
+  const flatNow = useRef(c.flat)
+  useEffect(() => { if (flatNow.current !== c.flat) { flatNow.current = c.flat; clampCam(); redraw() } }, [c.flat])
+
+  /* ---------- Interfaz ---------- */
+  const n = normalize(q.trim()), coords = parseCoords(q)
+  const results = n && !coords ? {
+    places: visible.filter((p) => normalize(p.name).includes(n)).slice(0, 6),
+    countries: (geo.low ?? []).filter((x) => normalize(x.name).includes(n)).slice(0, 5),
+    cities: (geo.cities ?? []).filter((t) => normalize(t[0]).startsWith(n)).slice(0, 6),
+  } : null
+  const region = useMemo(() => { try { return new Intl.DisplayNames('es', { type: 'region' }) } catch { return null } }, [])
+  const current = found.map((id) => (places ?? []).find((p) => p.id === id)).filter((p): p is Place => !!p)
+  const one = current.length === 1 ? current[0] : null
+  const go = (lon: number, lat: number, z: number) => { flyTo({ lon, lat, k: base() * z }); setQ('') }
+  const step = (f: number) => { const [w, h] = size(); handlers.current.zoom([w / 2, h / 2], f) }
+
+  return (
+    <main className="stage">
+      {panel && (
+        <section className="panel" aria-label="Lugares">
+          <header className="head"><h1>Mapa</h1><button className="icon" aria-label="Cerrar panel" onClick={() => setPanel(false)}><X /></button></header>
+          <input type="search" value={q} placeholder="Lugar, país, ciudad o coordenadas" aria-label="Buscar en el mapa" onChange={(e) => setQ(e.target.value)} />
+          {coords && <button className="btn" onClick={() => go(coords[0], coords[1], 40)}><MapPin />Ir a {coords[1]}, {coords[0]}</button>}
+          {results && <ul className="list">
+            {results.places.map((p) => <li key={p.id}><button className="grow" onClick={() => { show(p); setQ('') }}><MapPin color={p.color} />{p.name}</button></li>)}
+            {results.countries.map((x) => <li key={x.id}><button className="grow" onClick={() => { go(x.center[0], x.center[1], Math.max(1.2, Math.min(12, 0.75 / x.radius))); setSpot(x); setFound([]) }}><Landmark />{x.name}</button></li>)}
+            {results.cities.map((t, i) => <li key={i}><button className="grow" onClick={() => go(t[1], t[2], 30)}><span>{t[0]} <small className="muted">{region?.of(t[4])}</small></span></button></li>)}
+            {!results.places.length && !results.countries.length && !results.cities.length && <li className="muted">Sin resultados. Prueba con coordenadas, por ejemplo 27.98, 86.92.</li>}
+          </ul>}
+          {one ? <PlaceCard place={one} refs={refs.filter((r) => r.placeId === one.id)} onAdd={() => setPicking(true)} onForm={() => { setDraft({ ...one }); setForm(true) }}
+              onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onBack={() => setFound([])} pages={pages} albums={albums} />
+            : <>
+              {current.length > 1 && <><h2>En este punto</h2><ul className="list">{current.map((p) => <li key={p.id}><button className="grow" onClick={() => setFound([p.id])}><MapPin color={p.color} />{p.name}</button></li>)}</ul></>}
+              {spot && !current.length && <div className="spot"><h2>{spot.name}</h2><p className="muted">Todavía no hay nada asociado aquí.</p>
+                <button className="btn" onClick={() => { setDraft({ ...blank(), name: spot.name, countries: [spot.id] }); setForm(true) }}><Plus />Crear lugar con este país</button></div>}
+              {!results && <><div className="stack filters-col"><FilterFields value={c.filter} onChange={(filter) => set({ filter })} /></div>
+                <h2>Lugares ({visible.length})</h2>
+                <ul className="list">{visible.slice(0, 100).map((p) => <li key={p.id}><button className="grow" onClick={() => show(p)}><MapPin color={p.color} /><span className="grow">{p.name}</span><small className="muted">{refs.filter((r) => r.placeId === p.id).length}</small></button></li>)}
+                  {!visible.length && <li className="muted">{places?.length ? 'Ningún lugar coincide con el filtro.' : 'Marca un punto, dibuja una zona o elige países con las herramientas del mapa.'}</li>}
+                  {visible.length > 100 && <li className="muted">{visible.length - 100} más. Usa la búsqueda.</li>}</ul></>}
+            </>}
+          <h2>Capas</h2>
+          <label className="check"><input type="checkbox" checked={c.borders} onChange={(e) => set({ borders: e.target.checked })} />Países actuales</label>
+          <label className="check"><input type="checkbox" checked={c.cities} onChange={(e) => set({ cities: e.target.checked })} />Ciudades</label>
+          <div className="row"><SavedViews<Config> section="mapa" current={() => ({ ...c, cam: { ...cam.current } })} onApply={(v) => { set({ ...START, ...v, cam: cam.current }); setTimeout(() => flyTo(v.cam)) }} /></div>
+        </section>
+      )}
+      <div className="canvas map">
+        <canvas ref={canvas} aria-label="Mapa del mundo" className={tool} />
+        <div className="float top">
+          {!panel && <button className="btn" onClick={() => setPanel(true)}><SlidersHorizontal />Lugares</button>}
+          {tool === 'explorar' ? <div className="seg" role="group" aria-label="Añadir al mapa">
+            <button onClick={() => begin('punto')}><MapPin />Marcar punto</button>
+            <button onClick={() => begin('zona')}><PenTool />Dibujar zona</button>
+            <button onClick={() => begin('paises')}><Landmark />Elegir países</button>
+          </div> : <>
+            <p className="note">{tool === 'punto' ? 'Pulsa en el mapa para colocar el punto' : tool === 'paises' ? 'Pulsa los países que forman el territorio' : freehand ? 'Arrastra para trazar el contorno' : path.length ? 'Pulsa el primer vértice para cerrar la zona' : draft?.rings.length ? 'Arrastra los vértices o añade otra parte' : 'Pulsa para marcar el contorno'}</p>
+            {tool === 'zona' && <button className="btn" aria-pressed={freehand} onClick={() => { setFreehand(!freehand); setPath([]) }}>{freehand ? <><Hand />Vértice a vértice</> : <><Pencil />A mano alzada</>}</button>}
+            {tool === 'zona' && <button className="btn" disabled={!path.length && !draft?.rings.length} onClick={() => (path.length ? setPath(path.slice(0, -1)) : setDraft((x) => x && { ...x, rings: x.rings.slice(0, -1) }))}><Undo2 />{path.length ? 'Deshacer' : 'Quitar parte'}</button>}
+            {tool !== 'punto' && !path.length && <button className="btn" onClick={() => setTool(tool === 'zona' ? 'paises' : 'zona')}>{tool === 'zona' ? <><Landmark />Añadir países</> : <><PenTool />Añadir trazado</>}</button>}
+            <button className="btn primary" disabled={!hasShape} onClick={finish}>Continuar</button><button className="btn" onClick={cancel}>Cancelar</button>
+          </>}
+        </div>
+        <div className="float zoom">
+          <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>
+          <button className="icon" aria-label={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} title={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} onClick={() => set({ flat: !c.flat })}>{c.flat ? <Globe /> : <MapIcon />}</button>
+        </div>
+        <div className="scale" ref={scaleBar} aria-hidden />
+        {error && <div className="over"><p className="note">{error}</p></div>}
+      </div>
+      {form && draft && (
+        <Modal title={places?.some((p) => p.id === draft.id) ? 'Editar lugar' : 'Nuevo lugar'} onClose={() => { setForm(false); if (tool === 'explorar') setDraft(null) }}>
+          <form className="stack" onSubmit={async (e) => {
+            e.preventDefault()
+            if (!draft.name.trim()) return fail(new Error('Escribe un nombre para el lugar.'))
+            await savePlace({ ...draft, name: draft.name.trim() })
+            const id = draft.id
+            cancel(); setFound([id]); setSpot(null); setPanel(true)
+          }}>
+            <Field label="Nombre"><input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
+            <Field label="Descripción (opcional)"><textarea rows={2} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
+            {draft.point && <Field label="Escala: decide a qué distancia aparece su nombre"><select value={draft.scale} onChange={(e) => setDraft({ ...draft, scale: e.target.value as Scale })}>{Object.entries(SCALES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>}
+            <span className="label">Color</span><Colors value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
+            <div className="row"><button className="btn primary">Guardar lugar</button></div>
+          </form>
+        </Modal>
+      )}
+      {picking && one && <Picker title={`Asociar a ${one.name}`} kinds={['page', 'album']} exclude={new Set(refs.filter((r) => r.placeId === one.id).map((r) => r.refId))} onClose={() => setPicking(false)} onPick={(k, id) => linkPlace(one.id, k, id)} />}
+    </main>
+  )
+}
+
+function centerOf(p: Place, countries?: Country[]): Pt | null {
+  if (p.point) return p.point
+  const pts: Pt[] = [...p.rings.filter((r) => r.length > 2).map((r) => geoCentroid(ringToPolygon(r)) as Pt), ...(countries ?? []).filter((x) => p.countries.includes(x.id)).map((x) => x.center)]
+  return pts.length === 1 ? pts[0] : pts.length ? (geoCentroid({ type: 'MultiPoint', coordinates: pts }) as Pt) : null
+}
+
+function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack }: {
+  place: Place; refs: { id: string; kind: string; refId: string }[]; pages: { id: string; title: string; color: string }[]; albums: { id: string; title: string; color: string }[]
+  onAdd: () => void; onForm: () => void; onShape: () => void; onBack: () => void
+}) {
+  const items = refs.map((r) => ({ r, x: (r.kind === 'page' ? pages : albums).find((i) => i.id === r.refId) })).filter((i) => i.x).sort((a, b) => compare(a.x!.title, b.x!.title))
+  return (
+    <div className="spot" style={{ '--accent': place.color } as React.CSSProperties}>
+      <header className="head"><h2>{place.name}</h2><button className="icon" aria-label="Volver a la lista" onClick={onBack}><X /></button></header>
+      {place.description && <p>{place.description}</p>}
+      <ul className="list">{items.map(({ r, x }) => (
+        <li key={r.id}><Link className="grow" to={r.kind === 'page' ? `/paginas/${x!.id}` : `/albumes/${x!.id}`}>{r.kind === 'page' ? <FileText color={x!.color} /> : <Folder color={x!.color} />}{x!.title || 'Sin título'}</Link>
+          <button className="icon" aria-label={`Quitar ${x!.title}`} onClick={() => db.placeRefs.delete(r.id)}><X /></button></li>
+      ))}{!items.length && <li className="muted">Sin páginas ni álbumes asociados.</li>}</ul>
+      <div className="row"><button className="btn primary" onClick={onAdd}><Plus />Asociar</button><button className="btn" onClick={onForm}><Pencil />Editar</button><button className="btn" onClick={onShape}>Cambiar forma</button>
+        <button className="icon danger" aria-label="Eliminar lugar" onClick={() => confirm(`¿Eliminar «${place.name}» del mapa? Las páginas y álbumes se conservan.`) && deletePlace(place.id)}><Trash2 /></button></div>
+    </div>
+  )
+}
