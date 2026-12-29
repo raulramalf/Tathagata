@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { ROOT, db } from '../db'
 import * as ops from './ops'
 import { purgeOld, restore, restoreVersion, versionsOf } from './safety'
-import { axis, fromAxis, lanes, parseWhen, placeSpans } from './when'
+import { axis, busiest, fromAxis, lanes, parseWhen, placeSpans } from './when'
 import { fragment, toMarkdown } from './text'
 import { baseOf, merge, type Data } from './merge'
 import { schedule, suggestCards } from './study'
 import { pageSlides } from './slides'
+import { loadWorld, worldMissing, WORLD } from './world'
+import { loadDemo, removeDemo } from './demo'
 import { exportLibrary, importLibrary } from './backup'
 
 const p = (t: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: t }] }] })
@@ -22,6 +24,7 @@ describe('épocas', () => {
   ])('%s', (t, from, to) => expect(parseWhen(t)).toEqual({ text: t, from, to }))
   it('rechaza lo que no es una fecha', () => { for (const t of ['', 'hace mucho', 'desconocida', 'Egipto']) expect(parseWhen(t)).toBeNull() })
   it('no hay año cero', () => { expect(axis(1) - axis(-1)).toBe(1); for (const y of [-3150, -1, 1, 1789]) expect(fromAxis(axis(y))).toBe(y) })
+  it('elige el año con más periodos', () => expect(busiest([[-9500, -8000], [-300, 100], [-27, 476], [50, 60]])).toBe(50))
   it('reparte en filas lo que se solapa', () => { const l = lanes([{ id: 'a', a: 0, b: 10 }, { id: 'b', a: 5, b: 8 }, { id: 'c', a: 10, b: 12 }]); expect(l.count).toBe(2); expect(l.rows.get('c')).toBe(0) })
   it('un lugar toma la época de sus páginas', async () => {
     const a = await ops.createPage({ title: 'A', when: parseWhen('siglo V')! }), b = await ops.createPage({ title: 'B', when: parseWhen('siglo VII')! })
@@ -124,5 +127,17 @@ describe('unión entre dispositivos', () => {
   it('no arrastra referencias a páginas borradas', () => {
     const rel = { r: { id: 'r', from: 'a', to: 'b' } }, old = lib({ a: pg('a', 'A', 1), b: pg('b', 'B', 1) }, { relations: rel })
     expect(merge(old, lib({ a: pg('a', 'A', 1) }, { relations: rel }), baseOf(old)).data.relations).toEqual({})
+  })
+})
+
+describe('páginas de muestra del mundo', () => {
+  it('se añaden una vez, con fecha, lugar y etiqueta, y se quitan del todo', async () => {
+    await loadDemo({ images: false }); const before = await db.pages.count(), mine = await ops.createPage({ title: 'Mía' })
+    await loadWorld(); await loadWorld()
+    expect(await db.pages.count()).toBe(before + 1 + WORLD); expect(await worldMissing()).toBe(0); expect(await db.links.count()).toBeGreaterThan(0)
+    const list = (await db.pages.toArray()).filter((x) => x.tagIds.length); expect(list).toHaveLength(WORLD)
+    for (const x of list) { expect(x.when, x.title).toBeTruthy(); expect(x.when!.from).toBeLessThanOrEqual(x.when!.to); expect(await db.placeRefs.where('[kind+refId]').equals(['page', x.id]).count()).toBe(1) }
+    const n = await db.relations.count(); await ops.deletePage('ejemplo-taj'); await loadWorld(); expect(await db.relations.count()).toBe(n); expect(await worldMissing()).toBe(0)
+    await removeDemo(); expect(await db.pages.toCollection().primaryKeys()).toEqual([mine]); expect(await db.tags.count()).toBe(0); expect(await db.albums.count()).toBe(0); expect(await db.places.count()).toBe(0)
   })
 })

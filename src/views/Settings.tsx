@@ -5,6 +5,7 @@ import { DEFAULT_RELATIONS, db } from '../db'
 import { useRelationTypes, useTags } from '../hooks'
 import { exportLibrary, importLibrary } from '../lib/backup'
 import { articlesMissing, demoCount, loadArticles, removeDemo } from '../lib/demo'
+import { WORLD, loadWorld, worldMissing } from '../lib/world'
 import { deleteTag } from '../lib/ops'
 import { chooseFolder, folderState, folderSupported, forgetFolder, markCopied, resumeFolder, type FolderState } from '../lib/folder'
 import { connect, disconnect, onSync, syncNow, syncRepo, syncStatus } from '../lib/sync'
@@ -62,7 +63,7 @@ export function Settings() {
   const [theme, setTheme] = useState(localStorage.getItem('tema') ?? '')
   const [info, setInfo] = useState<{ used?: number; safe?: boolean }>({})
   const [last, setLast] = useState(localStorage.getItem('ultima-copia'))
-  const demo = useLiveQuery(demoCount), noArticles = useLiveQuery(articlesMissing)
+  const demo = useLiveQuery(demoCount), noArticles = useLiveQuery(articlesMissing), noWorld = useLiveQuery(worldMissing)
   const counts = useLiveQuery(async () => ({ paginas: await db.pages.count(), albumes: await db.albums.count(), relaciones: await db.relations.count(), lugares: await db.places.count(), imagenes: await db.images.count() }))
   const tags = useTags() ?? [], types = useRelationTypes() ?? []
   useEffect(() => {
@@ -105,6 +106,8 @@ export function Settings() {
       <Devices />
       {noArticles && <section className="set"><h2>Artículos de muestra</h2><p>Añade dos artículos largos de Wikipedia, «Himalaya» y «Antiguo Egipto», con sus fotos y su zona en el mapa. No cambia nada de lo que ya tienes.</p>
         <button className="btn" onClick={() => run('Añadiendo artículos…', async () => { await loadArticles(); return 'Artículos añadidos. Los verás en Páginas y al pulsar sus zonas en el mapa.' })}>Añadir artículos</button></section>}
+      {!!noWorld && <section className="set"><h2>Páginas de todo el mundo</h2><p>Añade {noWorld === WORLD ? WORLD : `las ${noWorld} que faltan de ${WORLD}`} páginas breves de distintas regiones, temas y épocas, para ver llenas la línea del tiempo, el mapa y los nodos. No cambia nada de lo que ya tienes.</p>
+        <button className="btn" disabled={!!busy} onClick={() => run('Añadiendo páginas…', async () => { await loadWorld(); return 'Páginas añadidas al álbum «Vuelta al mundo». Míralas en Tiempo.' })}>Añadir páginas</button></section>}
       {!!demo && <section className="set"><h2>Ejemplos</h2><p>Hay {demo} páginas de ejemplo en la biblioteca.</p>
         <button className="btn" onClick={() => confirm('¿Eliminar las páginas, álbumes y lugares de ejemplo, incluidos los cambios que hayas hecho en ellos?') && run('Eliminando…', async () => { await removeDemo(); return 'Ejemplos eliminados.' })}><Trash2 />Eliminar ejemplos</button></section>}
       <section className="set"><h2>Apariencia</h2>

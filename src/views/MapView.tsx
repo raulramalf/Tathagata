@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { geoArea, geoCentroid, geoContains, geoDistance, geoGraticule, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
-import { placeSpans, axis, fromAxis, yearLabel } from '../lib/when'
+import { busiest, placeSpans, axis, fromAxis, yearLabel } from '../lib/when'
 import { WhenInput } from './Timeline'
 import { feature } from 'topojson-client'
 import type { Topology } from 'topojson-specification'
@@ -675,7 +675,7 @@ export function MapView() {
         <div className="float zoom">
           <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>
           <button className="icon" aria-label={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} title={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} onClick={() => set({ flat: !c.flat })}>{c.flat ? <Globe /> : <MapIcon />}</button>
-          <button className="icon" aria-pressed={c.year !== undefined} aria-label="Ver por épocas" title="Ver por épocas" onClick={() => set({ year: c.year === undefined ? fromAxis(ages ? Math.round((ages[0] + ages[1]) / 2) : new Date().getFullYear()) : undefined })}><History /></button>
+          <button className="icon" aria-pressed={c.year !== undefined} aria-label="Ver por épocas" title="Ver por épocas" onClick={() => set({ year: c.year === undefined ? busiest([...spans.values()]) : undefined })}><History /></button>
         </div>
         {c.year !== undefined && <div className="float era">
           {ages ? <><div className="row"><strong className="grow">{yearLabel(c.year)}</strong><small className="muted">{visible.length === 1 ? '1 lugar' : `${visible.length} lugares`}</small><button className="icon" aria-label="Ver todas las épocas" title="Ver todas las épocas" onClick={() => set({ year: undefined })}><X /></button></div>

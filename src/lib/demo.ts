@@ -3,6 +3,7 @@ import { db, type Page, type Place } from '../db'
 import { createAlbum, createPage, createRelation, deleteAlbum, deletePage, deletePlace, linkPlace, place, savePlace, saveContent } from './ops'
 import type { Branch } from './text'
 import { parseWhen } from './when'
+import { cleanTags } from './world'
 
 const P = 'ejemplo-'
 type Inline = string | [text: string, page: string]
@@ -135,4 +136,5 @@ export async function removeDemo() {
   for (const id of await db.pages.where('id').startsWith(P).primaryKeys()) await deletePage(id, false)
   for (const id of await db.albums.where('id').startsWith(P).primaryKeys()) await deleteAlbum(id, false)
   for (const id of await db.places.where('id').startsWith(P).primaryKeys()) await deletePlace(id, false)
+  await cleanTags()
 }

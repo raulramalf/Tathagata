@@ -87,3 +87,10 @@ export function lanes(items: { id: string; a: number; b: number }[]) {
   }
   return { rows: out, count: ends.length }
 }
+
+/** Año en el que coinciden más periodos: buen punto de partida para el mapa por épocas. */
+export function busiest(spans: Span[]) {
+  let best = new Date().getFullYear(), most = 0
+  for (const [y] of spans) { const n = spans.filter(([a, b]) => a <= y && b >= y).length; if (n > most) { most = n; best = y } }
+  return best
+}
