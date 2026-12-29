@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type Editor as TEditor, type NodeViewProps } from '@tiptap/react'
-import { Mark, Node, mergeAttributes, type JSONContent } from '@tiptap/core'
+import { Plugin } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
+import { Extension, Mark, Node, mergeAttributes, type JSONContent } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { Placeholder } from '@tiptap/extensions'
 import { TableKit } from '@tiptap/extension-table'
@@ -60,6 +62,34 @@ const ImageNode = Node.create({
   }),
 })
 
+/** En lectura, añade «editar» junto a cada encabezado. */
+const SectionEdit = Extension.create<{ onEdit: (pos: number) => void }>({
+  name: 'sectionEdit',
+  addOptions: () => ({ onEdit: () => {} }),
+  addProseMirrorPlugins() {
+    const { editor, options } = this
+    return [new Plugin({
+      props: {
+        decorations: (state) => {
+          if (editor.isEditable) return null
+          const list: Decoration[] = []
+          state.doc.forEach((node, pos) => {
+            if (node.type.name !== 'heading') return
+            const end = pos + node.nodeSize - 1
+            list.push(Decoration.widget(end, () => {
+              const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sec-edit', textContent: 'editar' })
+              b.setAttribute('aria-label', `Editar el apartado ${node.textContent}`)
+              b.onclick = () => options.onEdit(end)
+              return b
+            }, { side: 1, key: `${end}${node.textContent}` }))
+          })
+          return DecorationSet.create(state.doc, list)
+        },
+      },
+    })]
+  },
+})
+
 async function insertImages(editor: TEditor, files: Iterable<File>) {
   for (const f of files) {
     try {
@@ -70,7 +100,10 @@ async function insertImages(editor: TEditor, files: Iterable<File>) {
 }
 const imagesIn = (dt: DataTransfer | null) => [...(dt?.files ?? [])].filter((f) => f.type.startsWith('image/'))
 
-export function Editor({ doc, editable, onSave }: { doc: JSONContent; editable: boolean; onSave: (doc: JSONContent) => unknown }) {
+export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; editable: boolean; onSave: (doc: JSONContent) => unknown; onEdit: () => void }) {
+  const jump = useRef<number>(undefined)
+  const edit = useRef(onEdit)
+  edit.current = onEdit
   const [picking, setPicking] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pending = useRef<JSONContent>(undefined)
@@ -84,6 +117,7 @@ export function Editor({ doc, editable, onSave }: { doc: JSONContent; editable: 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ link: { openOnClick: false, defaultProtocol: 'https' } }),
+      SectionEdit.configure({ onEdit: (pos) => { jump.current = pos; edit.current() } }),
       PageLink, ImageNode, TableKit.configure({ table: { resizable: true } }), TextStyle, Color, Highlight,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       Placeholder.configure({ placeholder: 'Escribe aquí. Teclea [[ para enlazar otra página.' }),
@@ -119,7 +153,9 @@ export function Editor({ doc, editable, onSave }: { doc: JSONContent; editable: 
     },
   })
   editorRef.current = editor
-  useEffect(() => { if (!editable) flush(); editor.setEditable(editable, false) }, [editor, editable])
+  useEffect(() => { if (!editable) flush(); editor.setEditable(editable, false)
+    if (editable && jump.current) { editor.chain().focus(jump.current).scrollIntoView().run(); jump.current = undefined }
+  }, [editor, editable])
   useEffect(() => {
     addEventListener('pagehide', flush)
     return () => { removeEventListener('pagehide', flush); flush() }

@@ -154,7 +154,7 @@ export function MapView() {
       g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = col.bg; g.lineWidth = 3.5; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y)
     }
     const at = (p: Pt) => { if (!near(p)) return null; const s = proj(p); return s && s[0] > 0 && s[1] > 0 && s[0] < w && s[1] < h ? s : null }
-    const family = '"Alegreya Sans", sans-serif'
+    const family = 'system-ui, sans-serif'
     for (const p of [...visible].sort((a, b) => +found.includes(b.id) - +found.includes(a.id))) {
       if (p.id === editing?.id) continue
       const on = found.includes(p.id)

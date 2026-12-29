@@ -10,7 +10,7 @@ const h = (t: string): JSONContent => ({ type: 'heading', attrs: { level: 2 }, c
 const table = (rows: string[][]): JSONContent => ({ type: 'table', content: rows.map((r, i) => ({ type: 'tableRow', content: r.map((c) => ({ type: i ? 'tableCell' : 'tableHeader', content: [p(c)] })) })) })
 
 const PAGES: [id: string, page: Partial<Page>, doc: JSONContent[]][] = [
-  ['ra', { title: 'Ra', subtitle: 'Dios solar del antiguo Egipto', color: '#d99a12', templateId: 'enciclopedia', fields: [{ name: 'Centro de culto', value: 'Heliópolis' }, { name: 'Símbolo', value: 'Disco solar' }] }, [
+  ['ra', { title: 'Ra', subtitle: 'Dios solar del antiguo Egipto', color: '#d99a12', fields: [{ name: 'Centro de culto', value: 'Heliópolis' }, { name: 'Símbolo', value: 'Disco solar' }] }, [
     p('Ra es la divinidad solar más importante de la religión egipcia. Se le representa a menudo con cabeza de halcón coronada por el ', ['disco solar', 'disco'], '.'),
     h('El viaje del sol'), p('Durante el día recorre el cielo en su barca; de noche atraviesa el mundo subterráneo, donde se une a ', ['Osiris', 'osiris'], ' antes de renacer al amanecer.'),
     h('Formas del dios'), table([['Momento', 'Forma'], ['Amanecer', 'Jepri'], ['Mediodía', 'Ra'], ['Atardecer', 'Atum']])]],
@@ -20,7 +20,7 @@ const PAGES: [id: string, page: Partial<Page>, doc: JSONContent[]][] = [
     p('El disco aparece en numerosas culturas como imagen del sol. En Egipto corona a varias divinidades, entre ellas ', ['Ra', 'ra'], '.')]],
   ['rueda', { title: 'Rueda del dharma', subtitle: 'Dharmachakra', color: '#2450b2' }, [
     p('Símbolo de la enseñanza de Buda. La rueda de ocho radios suele asociarse con el noble óctuple sendero.')]],
-  ['potala', { title: 'Palacio de Potala', subtitle: 'Lhasa, Tíbet', color: '#a83262', templateId: 'ficha', fields: [{ name: 'Construcción', value: 'Desde 1645' }] }, [
+  ['potala', { title: 'Palacio de Potala', subtitle: 'Lhasa, Tíbet', color: '#a83262', fields: [{ name: 'Construcción', value: 'Desde 1645' }] }, [
     p('Fue residencia de los dalái lamas. Su nombre remite al monte Potalaka, morada mítica del bodhisattva ', ['Avalokiteshvara', 'avalo'], '.')]],
   ['avalo', { title: 'Avalokiteshvara', subtitle: 'Bodhisattva de la compasión', color: '#2b8fc0' }, [
     p('Encarna la compasión de todos los budas. En el Tíbet se le conoce como Chenrezig, y los dalái lamas se consideran manifestaciones suyas.')]],
@@ -47,7 +47,7 @@ const PLACES: [string, Partial<Place>, string[], string[]][] = [
 
 export async function loadDemo() {
   await db.transaction('rw', db.tables, async () => {
-    for (const [id, page, doc] of PAGES) await createPage({ templateId: 'portada', ...page, id: P + id }, undefined, { type: 'doc', content: doc })
+    for (const [id, page, doc] of PAGES) await createPage({ ...page, id: P + id }, undefined, { type: 'doc', content: doc })
     // Segunda pasada: ahora ya existen todas las páginas enlazadas.
     for (const [id, , doc] of PAGES) await saveContent(P + id, { type: 'doc', content: doc })
     for (const [id, title, color, parents, pages] of ALBUMS) {

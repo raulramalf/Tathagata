@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Bookmark, FileText, Folder, Plus, Trash2, X } from 'lucide-react'
 import { COLORS, db, type Kind, type SavedView } from './db'
@@ -39,12 +40,12 @@ export function Colors({ value, onChange }: { value: string; onChange: (c: strin
   )
 }
 
-/** Imagen guardada o, si no hay, la inicial sobre el color del elemento. */
-export function Cover({ imageId, title, color }: { imageId?: string; title: string; color: string }) {
+/** Imagen guardada o, si no hay, un icono con el color del elemento. */
+export function Cover({ imageId, color, album }: { imageId?: string; color: string; album?: boolean }) {
   const url = useImage(imageId)
   return (
-    <div className="cover" style={{ background: color }} aria-hidden>
-      {url ? <img src={url} alt="" loading="lazy" /> : <span>{(title.trim()[0] ?? '·').toUpperCase()}</span>}
+    <div className="cover" aria-hidden>
+      {url ? <img src={url} alt="" loading="lazy" /> : album ? <Folder color={color} /> : <FileText color={color} />}
     </div>
   )
 }
@@ -64,6 +65,13 @@ export function ImageInput({ value, onChange }: { value?: string; onChange: (id?
       {value && <button type="button" className="btn ghost" onClick={() => onChange(undefined)}>Quitar</button>}
     </div>
   )
+}
+
+/** Lleva contenido propio de cada sección al menú lateral. */
+export function Side({ children }: { children: ReactNode }) {
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  useEffect(() => setSlot(document.getElementById('side-slot')), [])
+  return slot && createPortal(children, slot)
 }
 
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) =>

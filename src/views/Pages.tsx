@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { LayoutGrid, List, Plus } from 'lucide-react'
 import type { Page } from '../db'
 import { NO_FILTER, compare, pageFilter, useDebounced, usePages, usePlacements, useTags, type Filter } from '../hooks'
@@ -10,14 +10,14 @@ import { Cover, Empty, FilterFields, SavedViews, fail } from '../ui'
 const STEP = 24
 type Sort = 'reciente' | 'titulo' | 'creacion'
 interface Config { filter: Filter; q: string; sort: Sort; mode: 'tarjetas' | 'lista' }
-const START: Config = { filter: NO_FILTER, q: '', sort: 'reciente', mode: 'tarjetas' }
+const START: Config = { filter: NO_FILTER, q: '', sort: 'titulo', mode: 'lista' }
 let memory = START // conserva los filtros al volver de una página
 
 export function PageCard({ page, to }: { page: Page; to?: string }) {
   const tags = useTags() ?? []
   return (
     <Link className="card" to={to ?? `/paginas/${page.id}`}>
-      <Cover imageId={page.coverId} title={page.title} color={page.color} />
+      <Cover imageId={page.coverId} color={page.color} />
       <div>
         <h3>{page.title || 'Sin título'}</h3>
         <p>{page.subtitle || page.excerpt || 'Página vacía'}</p>
@@ -30,6 +30,7 @@ export function PageCard({ page, to }: { page: Page; to?: string }) {
 
 export function Pages() {
   const nav = useNavigate()
+  const [params, setParams] = useSearchParams()
   const pages = usePages(), placements = usePlacements()
   const [c, setC] = useState(memory)
   const [count, setCount] = useState(STEP)
@@ -37,6 +38,12 @@ export function Pages() {
   const q = useDebounced(c.q)
   const set = (x: Partial<Config>) => { setC((o) => ({ ...o, ...x })); setCount(STEP) }
   useEffect(() => { memory = c }, [c])
+  // Llegadas desde el buscador o desde una etiqueta: /paginas?q=… y /paginas?etiqueta=…
+  useEffect(() => {
+    if (!params.size) return
+    set({ q: params.get('q') ?? '', filter: { albumId: '', tagIds: params.getAll('etiqueta') } })
+    setParams({}, { replace: true })
+  }, [params])
   useEffect(() => {
     let live = true
     if (!q.trim()) setHits(null)
@@ -54,7 +61,7 @@ export function Pages() {
   const create = async () => nav(`/paginas/${await createPage({}, c.filter.albumId || undefined)}?editar`)
   return (
     <main className="page">
-      <header className="head"><h1>Páginas</h1><button className="btn primary" onClick={create}><Plus />Nueva página</button></header>
+      <header className="head"><h1>Todas las páginas</h1><button className="btn primary" onClick={create}><Plus />Nueva página</button></header>
       {!pages.length ? (
         <Empty title="Tu biblioteca está vacía">
           <p>Crea tu primera página o carga unos ejemplos para ver cómo se conectan páginas, álbumes, nodos y mapa. Podrás eliminarlos desde Ajustes.</p>

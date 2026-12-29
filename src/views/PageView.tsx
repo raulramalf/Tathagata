@@ -1,12 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { JSONContent } from '@tiptap/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Check, Eye, EyeOff, MapPin, Network, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Eye, EyeOff, MapPin, Pencil, Plus, X } from 'lucide-react'
 import { db, type Page, type Relation, type Template } from '../db'
 import { albumTree, locations, useAlbums, useImage, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
 import { createRelation, deletePage, linkPlace, place, saveContent, uid, unplace, updatePage } from '../lib/ops'
+import { plainText, usedImages } from '../lib/text'
 import { Editor } from '../Editor'
-import { Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, TagInput, fail } from '../ui'
+import { ago } from './Home'
+import { Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, TagInput, fail } from '../ui'
 
 export function PageView() {
   const { id = '' } = useParams()
@@ -19,56 +22,125 @@ export function PageView() {
   return <Sheet key={id} page={data.page} doc={data.content.doc} />
 }
 
-function Sheet({ page, doc }: { page: Page; doc: import('@tiptap/core').JSONContent }) {
+function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const editing = params.has('editar')
   const [initial] = useState(doc)
+  const article = useRef<HTMLElement>(null)
   const templates = useTemplates()
-  const t = templates.find((x) => x.id === page.templateId) ?? templates[1]
+  const t = templates.find((x) => x.id === page.templateId) ?? templates[0]
   const cover = useImage(page.coverId)
-  const tags = useTags() ?? []
   const up = (c: Partial<Page>) => updatePage(page.id, c)
+  const edit = (on: boolean) => setParams(on ? { editar: '' } : {}, { replace: true })
+  useEffect(() => { document.title = `${page.title || 'Sin título'} - Tathagata`; return () => { document.title = 'Tathagata' } }, [page.title])
   const remove = async () => {
     if (!confirm(`¿Eliminar «${page.title || 'Sin título'}» de toda la biblioteca? Se quitará de todos los álbumes, nodos y lugares. No se puede deshacer.`)) return
     await deletePage(page.id)
     nav('/paginas')
   }
-  const fields = page.fields.length > 0 && t.fields !== 'oculta' && !editing && (
-    <dl className="facts">{page.fields.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
-  )
-  const side = t.cover === 'lateral' || t.fields === 'lateral'
+  const facts = page.fields.length > 0 && <dl className="facts">{page.fields.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
+  const sideCover = t.cover === 'lateral' && cover, sideFacts = t.fields === 'lateral' && facts
+  const headings = headingsOf(doc)
+  const goTo = (i: number) => article.current?.querySelectorAll('.prose > :is(h1, h2, h3)')[i]?.scrollIntoView({ behavior: 'smooth' })
+  const toc = headings.length > 1 && <ol className="toc">{headings.map((x, i) => <li key={i} className={`l${x.level}`}><button onClick={() => goTo(i)}>{x.text}</button></li>)}</ol>
   return (
-    <main className="page sheet-wrap">
-      <article className={`sheet w-${t.width} f-${t.font}${side && !editing ? ' has-side' : ''}`} style={{ '--accent': page.color } as React.CSSProperties}>
-        <div className="row sheet-actions">
-          <button className={editing ? 'btn primary' : 'btn'} onClick={() => setParams(editing ? {} : { editar: '' }, { replace: true })}>{editing ? <><Check />Terminar</> : <><Pencil />Editar</>}</button>
-          <Link className="btn" to={`/nodos?foco=${page.id}`}><Network />Ver en nodos</Link>
-          <button className="btn ghost danger" onClick={remove}><Trash2 />Eliminar</button>
-          {editing && <span className="muted">Los cambios se guardan solos</span>}
+    <main className={editing ? 'page sheet-wrap' : 'page'}>
+      {toc && <Side><nav aria-label="Contenido"><h2>Contenido</h2><button className="toc-top" onClick={() => article.current?.scrollIntoView({ behavior: 'smooth' })}>(Inicio)</button>{toc}</nav></Side>}
+      <article ref={article} className={`sheet w-${t.width} f-${t.font}`} style={{ '--accent': page.color } as React.CSSProperties}>
+        {editing ? <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" /> : <h1>{page.title || 'Sin título'}</h1>}
+        <div className="tabs">
+          <span className="on">Página</span><Link to={`/nodos?foco=${page.id}`}>Conexiones</Link>
+          <i />
+          <button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
+          <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button>
+          <button className="danger" onClick={remove}>Eliminar</button>
         </div>
+        {editing ? <>
+          <p className="hint">Escribe con libertad: los cambios se guardan solos. Pulsa «Leer» cuando termines.</p>
+          <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
+        </> : page.subtitle && <p className="sub">{page.subtitle}</p>}
         {cover && t.cover === 'banda' && <img className="banner" src={cover} alt="" />}
-        {editing ? (
-          <>
-            <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título" aria-label="Título" />
-            <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Subtítulo" aria-label="Subtítulo" />
-          </>
-        ) : <header><h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}</header>}
-        {!editing && page.tagIds.length > 0 && <div className="tags">{tags.filter((x) => page.tagIds.includes(x.id)).map((x) => <span key={x.id} className="tag" style={{ '--c': x.color } as React.CSSProperties}>{x.name}</span>)}</div>}
-        {side && !editing && <div className="side">{cover && t.cover === 'lateral' && <img src={cover} alt="" />}{t.fields === 'lateral' && fields}</div>}
-        {t.fields === 'arriba' && fields}
-        <div className={`body cols-${editing ? 1 : t.columns}`}><Editor doc={initial} editable={editing} onSave={(d) => saveContent(page.id, d)} /></div>
+        {!editing && (sideCover || sideFacts) && <aside className="infobox"><h2>{page.title || 'Sin título'}</h2>{sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
+        {!editing && t.fields === 'arriba' && facts}
+        {!editing && toc && <details className="toc-inline"><summary>Contenido</summary>{toc}</details>}
+        {!editing && !page.excerpt && !usedImages(doc).length && <p className="hint">Esta página todavía no tiene texto. <button className="link" onClick={() => edit(true)}>Empezar a escribir</button></p>}
+        <LinkPreview>
+          <div className={`body cols-${editing ? 1 : t.columns}`}><Editor doc={initial} editable={editing} onEdit={() => edit(true)} onSave={(d) => saveContent(page.id, d)} /></div>
+        </LinkPreview>
+        {!editing && <Footer page={page} />}
       </article>
-      <aside className="aside">
-        {editing && <Appearance page={page} templates={templates} up={up} />}
-        {editing && <section><h2>Etiquetas</h2><TagInput value={page.tagIds} onChange={(tagIds) => up({ tagIds })} /></section>}
-        {editing && <Facts page={page} up={up} />}
+      {editing && <aside className="aside" aria-label="Datos de la página">
         <InAlbums page={page} />
+        <section><h2>Etiquetas</h2><TagInput value={page.tagIds} onChange={(tagIds) => up({ tagIds })} /></section>
+        <Facts page={page} up={up} />
+        <Appearance page={page} templates={templates} up={up} />
         <Relations page={page} />
         <Links page={page} />
         <Places page={page} />
-      </aside>
+      </aside>}
     </main>
+  )
+}
+
+function headingsOf(doc: JSONContent) {
+  return (doc.content ?? []).filter((n) => n.type === 'heading').map((n) => ({ level: n.attrs?.level ?? 1, text: plainText(n) || 'Sin título' }))
+}
+
+/** Pie de lectura: véase también, lugares, qué enlaza aquí, álbumes y etiquetas. */
+function Footer({ page }: { page: Page }) {
+  const types = useRelationTypes() ?? [], tags = useTags() ?? [], places = usePlaces() ?? [], placements = usePlacements() ?? []
+  const where = locations('page', page.id, albumTree(useAlbums() ?? [], placements), placements)
+  const data = useLiveQuery(async () => {
+    const rel = await db.relations.where('from').equals(page.id).or('to').equals(page.id).toArray()
+    const back = await db.links.where('to').equals(page.id).toArray()
+    const refs = await db.placeRefs.where('[kind+refId]').equals(['page', page.id]).toArray()
+    return { rel, others: await db.pages.bulkGet(rel.map((r) => (r.from === page.id ? r.to : r.from))), back: await db.pages.bulkGet(back.map((l) => l.from)), refs }
+  }, [page.id])
+  if (!data) return null
+  const here = places.filter((p) => data.refs.some((r) => r.placeId === p.id)), mine = tags.filter((x) => page.tagIds.includes(x.id))
+  const link = (p: Page) => <Link to={`/paginas/${p.id}`}>{p.title || 'Sin título'}</Link>
+  const self = page.title || 'Sin título'
+  return (
+    <footer className="foot">
+      {data.rel.length > 0 && <section><h2>Véase también</h2><ul className="bullets">{data.rel.map((r, i) => {
+        const o = data.others[i], name = types.find((x) => x.id === r.typeId)?.name
+        return o && <li key={r.id}>{link(o)} <span className="muted">({r.from === page.id ? `${self}: ${name}` : `${name} ${self}`})</span>{r.description && `. ${r.description}`}</li>
+      })}</ul></section>}
+      {here.length > 0 && <section><h2>En el mapa</h2><ul className="bullets">{here.map((p) => <li key={p.id}><Link to={`/mapa?lugar=${p.id}`}>{p.name}</Link></li>)}</ul></section>}
+      {data.back.some(Boolean) && <section><h2>Lo que enlaza aquí</h2><p>{data.back.filter((p) => !!p).map((p, i) => <span key={p.id}>{i > 0 && ' · '}{link(p)}</span>)}</p></section>}
+      {(where.length > 0 || mine.length > 0) && <div className="catbox">
+        {where.length > 0 && <p><Link to="/albumes">Álbumes</Link>: {where.map((w, i) => <span key={w.path.join('/')}>{i > 0 && ' | '}<Link to={`/albumes/${w.path.join('/')}`}>{w.label}</Link></span>)}</p>}
+        {mine.length > 0 && <p>Etiquetas: {mine.map((x, i) => <span key={x.id}>{i > 0 && ' | '}<Link to={`/paginas?etiqueta=${x.id}`}>{x.name}</Link></span>)}</p>}
+      </div>}
+      <p className="muted small">Última edición: {ago(page.updatedAt)}.</p>
+    </footer>
+  )
+}
+
+/** Vista previa al pasar el ratón por un enlace a otra página. */
+function LinkPreview({ children }: { children: React.ReactNode }) {
+  const [card, setCard] = useState<{ page: Page; x: number; y: number; up: boolean } | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const cover = useImage(card?.page.coverId)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const over = (e: React.MouseEvent) => {
+    const a = (e.target as HTMLElement).closest?.<HTMLElement>('a[data-page-id]')
+    clearTimeout(timer.current)
+    if (!a || !matchMedia('(hover: hover)').matches) return setCard(null)
+    timer.current = setTimeout(async () => {
+      const page = await db.pages.get(a.dataset.pageId!)
+      if (!page || !a.isConnected) return
+      const r = a.getBoundingClientRect(), up = r.bottom > innerHeight - 260
+      setCard({ page, up, x: Math.max(8, Math.min(r.left, innerWidth - 336)), y: up ? innerHeight - r.top + 6 : r.bottom + 6 })
+    }, 300)
+  }
+  return (
+    <div onMouseOver={over} onMouseLeave={() => { clearTimeout(timer.current); setCard(null) }} onClick={() => { clearTimeout(timer.current); setCard(null) }}>
+      {children}
+      {card && <div className="preview" style={{ left: card.x, [card.up ? 'bottom' : 'top']: card.y }}>{cover && <img src={cover} alt="" />}
+        <strong>{card.page.title || 'Sin título'}</strong><p>{card.page.excerpt || card.page.subtitle || 'Esta página todavía no tiene texto.'}</p></div>}
+    </div>
   )
 }
 
@@ -99,7 +171,7 @@ function Appearance({ page, templates, up }: { page: Page; templates: Template[]
             {S('width', 'Anchura', [['estrecha', 'Estrecha'], ['media', 'Media'], ['ancha', 'Ancha']])}
             {S('fields', 'Datos', [['arriba', 'Sobre el texto'], ['lateral', 'En el lateral'], ['oculta', 'No mostrar']])}
             <div className="row"><button className="btn primary">Guardar plantilla</button>
-              {current?.id === draft.id && <button type="button" className="btn ghost danger" onClick={async () => { await db.templates.delete(draft.id); up({ templateId: 'portada' }); setDraft(null) }}>Eliminar</button>}</div>
+              {current?.id === draft.id && <button type="button" className="btn ghost danger" onClick={async () => { await db.templates.delete(draft.id); up({ templateId: 'enciclopedia' }); setDraft(null) }}>Eliminar</button>}</div>
           </form>
         </Modal>
       )}

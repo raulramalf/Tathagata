@@ -33,7 +33,7 @@ Usa siempre la dirección principal del proyecto: las direcciones de vista previ
 | `src/db.ts` | Modelo de datos |
 | `src/lib/ops.ts` | Operaciones sobre los datos (única vía para crear, enlazar y borrar) |
 | `src/lib/backup.ts` | Exportación e importación |
-| `src/views/` | Las cuatro secciones y los ajustes |
+| `src/views/` | La portada, las cuatro secciones y los ajustes |
 | `src/Editor.tsx` | Editor de contenido |
 
 Principios del modelo:
@@ -45,4 +45,4 @@ Principios del modelo:
 
 ## Créditos
 
-Mapas: Natural Earth (dominio público). Ciudades: GeoNames (CC BY 4.0). Letra: Alegreya (OFL).
+Mapas: Natural Earth (dominio público). Ciudades: GeoNames (CC BY 4.0). Letra: Libertinus Serif (OFL).

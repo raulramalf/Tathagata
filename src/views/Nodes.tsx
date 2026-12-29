@@ -146,7 +146,7 @@ export function Nodes() {
         const fs = Math.max(13, 13 / k), spot: Pt = [top[0], top[1] - 6 / k]
         while (titles.some((t) => Math.abs(t[0] - spot[0]) < fs * 9 && Math.abs(t[1] - spot[1]) < fs * 1.1)) spot[1] -= fs * 1.15
         titles.push(spot)
-        g.globalAlpha = 1; g.font = `700 ${fs}px "Alegreya Sans", sans-serif`; g.textAlign = 'center'; g.fillText(info.name, ...spot)
+        g.globalAlpha = 1; g.font = `700 ${fs}px system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(info.name, ...spot)
       }
     }
     for (const e of es) {
@@ -166,7 +166,7 @@ export function Nodes() {
       }
       if (e.label && len * k > 90 && (on || k > 1.3)) {
         const fx = (a.x + 2 * cx + b.x) / 4, fy = (a.y + 2 * cy + b.y) / 4
-        g.font = `500 ${12 / k}px "Alegreya Sans", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'
+        g.font = `500 ${12 / k}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'
         g.lineWidth = 4 / k; g.strokeStyle = bg; g.strokeText(e.label, fx, fy); g.fillText(e.label, fx, fy); g.textBaseline = 'alphabetic'
       }
     }
@@ -176,7 +176,7 @@ export function Nodes() {
       g.lineWidth = 2.5; g.strokeStyle = n.id === selected || n.id === connect ? ink : bg; g.stroke()
       if (ns.length <= 40 || k * n.r > 7 || near.has(n.id)) {
         const fs = 13 / Math.min(k, 1.6)
-        g.font = `${near.has(n.id) ? 700 : 500} ${fs}px "Alegreya Sans", sans-serif`; g.textAlign = 'center'
+        g.font = `${near.has(n.id) ? 700 : 500} ${fs}px system-ui, sans-serif`; g.textAlign = 'center'
         const t = n.page.title || 'Sin título', label = t.length > 28 ? `${t.slice(0, 27)}…` : t
         g.lineWidth = 4 / k; g.strokeStyle = bg; g.lineJoin = 'round'
         g.strokeText(label, n.x, n.y + n.r + fs + 1); g.fillStyle = ink; g.fillText(label, n.x, n.y + n.r + fs + 1)

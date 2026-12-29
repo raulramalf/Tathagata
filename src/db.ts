@@ -141,9 +141,9 @@ const tpl = (id: string, name: string, o: Partial<Template>): Template => ({
   id, name, builtin: true, cover: 'banda', columns: 1, font: 'serif', width: 'media', fields: 'arriba', ...o,
 })
 export const TEMPLATES: Template[] = [
-  tpl('ficha', 'Ficha sencilla', { cover: 'ninguna' }),
+  tpl('enciclopedia', 'Enciclopedia', { cover: 'lateral', fields: 'lateral', width: 'ancha', font: 'sans' }),
+  tpl('ficha', 'Ficha sencilla', { cover: 'ninguna', font: 'sans' }),
   tpl('portada', 'Portada con imagen', {}),
-  tpl('enciclopedia', 'Enciclopedia', { cover: 'lateral', fields: 'lateral', width: 'ancha' }),
   tpl('columnas', 'Columnas', { columns: 2, width: 'ancha', font: 'sans' }),
 ]
 

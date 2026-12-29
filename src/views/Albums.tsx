@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Folder, FolderPlus, Link2, MapPin, Network, Pencil, Plus, Trash2, Unlink } from 'lucide-react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, FolderPlus, Link2, MapPin, Network, Pencil, Plus, Trash2, Unlink } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ROOT, db, type Album, type Placement } from '../db'
 import { albumTree, locations, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
 import { createAlbum, createPage, deleteAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum } from '../lib/ops'
-import { Colors, Cover, Empty, Field, ImageInput, LiveText, Modal, Picker } from '../ui'
+import { Colors, Cover, Empty, Field, ImageInput, LiveText, Modal, Picker, Side } from '../ui'
 import { PageCard } from './Pages'
 
 const STEP = 24
@@ -25,7 +25,7 @@ function Branch({ album, path, albums, placements, active }: { album: Album; pat
     <li>
       <div className={onPath && active.length === path.length ? 'on' : ''}>
         {has ? <button className="icon" aria-label={isOpen ? 'Plegar' : 'Desplegar'} aria-expanded={isOpen} onClick={() => setOpen(!isOpen)}>{isOpen ? <ChevronDown /> : <ChevronRight />}</button> : <i className="gap" />}
-        <Link to={`/albumes/${path.join('/')}`}><Folder color={album.color} />{album.title || 'Sin título'}</Link>
+        <Link to={`/albumes/${path.join('/')}`}>{album.title || 'Sin título'}</Link>
       </div>
       {has && isOpen && <Tree parent={album.id} path={path} albums={albums} placements={placements} active={active} />}
     </li>
@@ -39,7 +39,8 @@ export function Albums() {
   const albumList = useAlbums(), pages = usePages(), placements = usePlacements()
   const places = usePlaces() ?? []
   const refs = useLiveQuery(() => db.placeRefs.where('[kind+refId]').equals(['album', id]).toArray(), [id]) ?? []
-  const [modal, setModal] = useState<'editar' | 'incluir' | null>(null)
+  const [modal, setModal] = useState<'editar' | 'incluir' | null>(useSearchParams()[0].has('editar') ? 'editar' : null)
+  const [sorting, setSorting] = useState(false)
   const [shown, setShown] = useState({ id, count: STEP })
   const count = shown.id === id ? shown.count : STEP
   if (!albumList || !pages || !placements) return null
@@ -54,7 +55,7 @@ export function Albums() {
   const others = album ? locations('album', id, albumTree(albumList, placements), placements).filter((l) => l.path.join() !== path.slice(0, -1).join()) : []
 
   const newAlbum = async () => { const a = await createAlbum({}, id); nav(to([...path, a])); setModal('editar') }
-  const tools = (k: Placement, list: Placement[], name: string) => (
+  const tools = (k: Placement, list: Placement[], name: string) => sorting && (
     <div className="card-tools">
       <button className="icon" aria-label={`Subir ${name}`} title="Mover antes" disabled={list[0] === k} onClick={() => movePlacement(k, -1)}><ArrowUp /></button>
       <button className="icon" aria-label={`Bajar ${name}`} title="Mover después" disabled={list.at(-1) === k} onClick={() => movePlacement(k, 1)}><ArrowDown /></button>
@@ -62,11 +63,11 @@ export function Albums() {
     </div>
   )
   return (
-    <main className="page with-tree">
-      <nav className="tree-nav" aria-label="Jerarquía de álbumes">
+    <main className="page">
+      <Side><nav className="tree-nav" aria-label="Jerarquía de álbumes"><h2>Álbumes</h2>
         <Link className={id === ROOT ? 'all on' : 'all'} to="/albumes">Todos los álbumes</Link>
         <Tree parent={ROOT} path={[]} albums={albums} placements={placements} active={path} />
-      </nav>
+      </nav></Side>
       <div className="grow">
         {album && <nav className="crumbs" aria-label="Ruta"><Link to="/albumes">Álbumes</Link>{path.map((p, i) => <span key={i}> → {i < path.length - 1 ? <Link to={to(path.slice(0, i + 1))}>{albums.get(p)?.title || 'Sin título'}</Link> : albums.get(p)?.title || 'Sin título'}</span>)}</nav>}
         {id !== ROOT && !album ? <Empty title="Este álbum ya no existe"><Link className="btn" to="/albumes">Ver todos los álbumes</Link></Empty> : (
@@ -83,17 +84,18 @@ export function Albums() {
               <div className="row meta">
                 <span className="muted">{pagesInAlbum(id, placements).size} páginas en total</span>
                 <button className="btn ghost" onClick={() => setModal('editar')}><Pencil />Editar álbum</button>
+                {kids.length > 0 && <button className="btn ghost" aria-pressed={sorting} onClick={() => setSorting(!sorting)}><ArrowUpDown />{sorting ? 'Terminar de organizar' : 'Organizar'}</button>}
                 <Link className="btn ghost" to={`/nodos?album=${id}`}><Network />Ver en nodos</Link>
                 {places.filter((p) => refs.some((r) => r.placeId === p.id)).map((p) => <Link key={p.id} className="btn ghost" to={`/mapa?lugar=${p.id}`}><MapPin color={p.color} />{p.name}</Link>)}
               </div>
               {others.length > 0 && <p className="muted">También está en: {others.map((o, i) => <span key={i}>{i > 0 && ', '}<Link to={to([...o.path, id])}>{o.label}</Link></span>)}</p>}
             </>}
-            {subs.length > 0 && <div className="cards albums">{subs.map((k) => {
+            {subs.length > 0 && <>{album && <h2 className="sec">Subálbumes</h2>}<div className="cards albums">{subs.map((k) => {
               const a = albums.get(k.refId)!
-              return <div className="card-box" key={k.id}><Link className="card album" to={to([...path, a.id])}><Cover imageId={a.coverId} title={a.title} color={a.color} />
+              return <div className="card-box" key={k.id}><Link className="card album" to={to([...path, a.id])}><Cover album imageId={a.coverId} color={a.color} />
                 <div><h3>{a.title || 'Sin título'}</h3><p>{pagesInAlbum(a.id, placements).size} páginas</p></div></Link>{tools(k, subs, a.title)}</div>
-            })}</div>}
-            {items.length > 0 && <><h2 className="sec">Páginas</h2><div className="cards">{items.slice(0, count).map((k) =>
+            })}</div></>}
+            {items.length > 0 && <><h2 className="sec">Páginas en este álbum</h2><div className="cards rows">{items.slice(0, count).map((k) =>
               <div className="card-box" key={k.id}><PageCard page={pageMap.get(k.refId)!} />{tools(k, items, pageMap.get(k.refId)!.title)}</div>)}</div></>}
             {items.length > count && <button className="btn more" onClick={() => setShown({ id, count: count + STEP })}>Mostrar más ({items.length - count})</button>}
             {!subs.length && !items.length && <Empty title={album ? 'Este álbum está vacío' : 'Aún no hay álbumes'}>

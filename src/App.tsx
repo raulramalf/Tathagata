@@ -1,12 +1,12 @@
-import { Component, Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
-import { HashRouter, NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import { FileText, FolderTree, Globe, MapPin, Search as SearchIcon, Settings as Gear, Waypoints } from 'lucide-react'
+import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
+import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { FilePlus, FileText, FolderTree, Globe, House, MapPin, Search as SearchIcon, Settings as Gear, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
 import { albumTree, useDebounced } from './hooks'
-import { searchPages } from './lib/ops'
+import { createPage, searchPages } from './lib/ops'
 import { normalize } from './lib/text'
-import { Modal } from './ui'
+import { Home } from './views/Home'
 import { Pages } from './views/Pages'
 import { PageView } from './views/PageView'
 import { Albums } from './views/Albums'
@@ -25,72 +25,106 @@ class Guard extends Component<{ children: ReactNode }, { error?: Error }> {
 }
 
 interface Hit { kind: Kind | 'place'; id: string; title: string; sub: string; to: string; color: string }
-function Search({ onClose }: { onClose: () => void }) {
+function Search() {
   const nav = useNavigate()
+  const input = useRef<HTMLInputElement>(null)
+  const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [i, setI] = useState(0)
-  const term = useDebounced(q, 120)
+  const term = useDebounced(q, 120).trim()
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const typing = (e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable=true]')
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) { e.preventDefault(); input.current?.focus(); input.current?.select() }
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [])
   const hits = useLiveQuery(async (): Promise<Hit[]> => {
-    const n = normalize(term.trim())
-    if (!n) return (await db.pages.orderBy('updatedAt').reverse().limit(8).toArray()).map((p) => ({ kind: 'page', id: p.id, title: p.title, sub: p.subtitle, to: `/paginas/${p.id}`, color: p.color }))
-    const ids = await searchPages(term, 30)
+    if (!open || !term) return []
+    const n = normalize(term)
+    const ids = await searchPages(term, 8)
     const [pages, contents, albums, placements, places] = await Promise.all([db.pages.bulkGet(ids), db.contents.bulkGet(ids), db.albums.toArray(), db.placements.toArray(), db.places.toArray()])
-    const tree = albumTree(albums, placements)
-    const word = n.split(/\s+/)[0]
+    const tree = albumTree(albums, placements), word = n.split(/\s+/)[0]
     return [
-      ...albums.filter((a) => normalize(`${a.title} ${a.description}`).includes(n)).slice(0, 8).map((a): Hit => ({ kind: 'album', id: a.id, title: a.title, sub: 'Álbum', to: `/albumes/${(tree.find((t) => t.album.id === a.id)?.path ?? [a.id]).join('/')}`, color: a.color })),
-      ...places.filter((p) => normalize(`${p.name} ${p.description}`).includes(n)).slice(0, 8).map((p): Hit => ({ kind: 'place', id: p.id, title: p.name, sub: 'Lugar', to: `/mapa?lugar=${p.id}`, color: p.color })),
       ...pages.flatMap((p, j): Hit[] => {
         if (!p) return []
         const t = contents[j]?.text ?? '', at = t.indexOf(word)
         return [{ kind: 'page', id: p.id, title: p.title, sub: at > 0 && !normalize(p.title).includes(n) ? `…${t.slice(Math.max(0, at - 30), at + 60)}…` : p.subtitle, to: `/paginas/${p.id}`, color: p.color }]
       }),
+      ...albums.filter((a) => normalize(`${a.title} ${a.description}`).includes(n)).slice(0, 4).map((a): Hit => ({ kind: 'album', id: a.id, title: a.title, sub: 'Álbum', to: `/albumes/${(tree.find((t) => t.album.id === a.id)?.path ?? [a.id]).join('/')}`, color: a.color })),
+      ...places.filter((p) => normalize(`${p.name} ${p.description}`).includes(n)).slice(0, 4).map((p): Hit => ({ kind: 'place', id: p.id, title: p.name, sub: 'Lugar en el mapa', to: `/mapa?lugar=${p.id}`, color: p.color })),
     ]
-  }, [term]) ?? []
+  }, [term, open]) ?? []
   useEffect(() => setI(0), [term])
-  const go = (h?: Hit) => { if (h) { nav(h.to); onClose() } }
+  const done = () => { setOpen(false); setQ(''); input.current?.blur() }
   const Icon = { page: FileText, album: FolderTree, place: MapPin }
+  const options: { key: string; run: () => unknown; body: ReactNode }[] = !term ? [] : [
+    ...hits.map((h) => { const I = Icon[h.kind]; return { key: h.kind + h.id, run: () => nav(h.to), body: <><I color={h.color} /><span><strong>{h.title || 'Sin título'}</strong>{h.sub && <small>{h.sub}</small>}</span></> } }),
+    ...(hits.length ? [{ key: 'todo', run: () => nav(`/paginas?q=${encodeURIComponent(term)}`), body: <><SearchIcon /><span>Ver todas las páginas que contienen «{term}»</span></> }] : []),
+    ...(hits.some((h) => h.kind === 'page' && normalize(h.title) === normalize(term)) ? [] : [{ key: 'crear', run: async () => nav(`/paginas/${await createPage({ title: term })}?editar`), body: <><FilePlus /><span>Crear la página «{term}»</span></> }]),
+  ]
+  const go = (n: number) => { const o = options[n]; if (o) { o.run(); done() } }
   return (
-    <Modal title="Buscar en la biblioteca" onClose={onClose} wide>
-      <input autoFocus type="search" value={q} placeholder="Páginas, álbumes y lugares" aria-label="Buscar" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
-        if (e.key === 'ArrowDown') { e.preventDefault(); setI(Math.min(i + 1, hits.length - 1)) }
-        if (e.key === 'ArrowUp') { e.preventDefault(); setI(Math.max(i - 1, 0)) }
-        if (e.key === 'Enter') { e.preventDefault(); go(hits[i]) }
-      }} />
-      <ul className="list pick">{hits.map((h, j) => { const I = Icon[h.kind]; return (
-        <li key={h.kind + h.id} className={i === j ? 'on' : ''}><button onClick={() => go(h)}><I color={h.color} /><span><strong>{h.title || 'Sin título'}</strong>{h.sub && <small className="muted">{h.sub}</small>}</span></button></li>) })}
-        {term.trim() && !hits.length && <li className="muted">Sin resultados para «{term}».</li>}</ul>
-    </Modal>
+    <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim() === term) go(i) }}>
+      <SearchIcon />
+      <input ref={input} type="search" value={q} placeholder="Buscar en tu biblioteca" aria-label="Buscar en tu biblioteca" role="combobox" aria-expanded={open && !!options.length} aria-controls="resultados" aria-autocomplete="list" autoComplete="off"
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setI(Math.min(i + 1, options.length - 1)) }
+          if (e.key === 'ArrowUp') { e.preventDefault(); setI(Math.max(i - 1, 0)) }
+          if (e.key === 'Escape') done()
+        }} />
+      <button className="btn">Buscar</button>
+      {open && options.length > 0 && <ul id="resultados" role="listbox" onMouseDown={(e) => e.preventDefault()}>{options.map((o, j) =>
+        <li key={o.key} role="option" aria-selected={i === j} onMouseMove={() => setI(j)} onClick={() => go(j)}>{o.body}</li>)}</ul>}
+    </form>
   )
 }
 
-const NAV = [['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe]] as const
+const NAV = [['/', 'Portada', House], ['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe]] as const
 
-export function App() {
-  const [search, setSearch] = useState(false)
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearch(true) } }
-    addEventListener('keydown', key)
-    return () => removeEventListener('keydown', key)
-  }, [])
+function Shell() {
+  const nav = useNavigate()
+  const { pathname } = useLocation()
+  const create = async () => nav(`/paginas/${await createPage()}?editar`)
+  const random = async () => {
+    const ids = (await db.pages.toCollection().primaryKeys()).filter((id) => !pathname.endsWith(id))
+    if (ids.length) nav(`/paginas/${ids[Math.floor(Math.random() * ids.length)]}`)
+  }
   return (
-    <HashRouter>
-      <nav className="rail" aria-label="Principal">
-        <NavLink to="/paginas" className="brand" aria-label="Tathagata, inicio"><img src="/icon.svg" alt="" /></NavLink>
-        {NAV.map(([to, label, I]) => <NavLink key={to} to={to}><I /><span>{label}</span></NavLink>)}
-        <button className="push" onClick={() => setSearch(true)} title="Buscar (Ctrl K)"><SearchIcon /><span>Buscar</span></button>
-        <NavLink to="/ajustes"><Gear /><span>Ajustes</span></NavLink>
-      </nav>
-      <Guard><Suspense fallback={null}><Routes>
-        <Route path="/paginas" element={<Pages />} />
-        <Route path="/paginas/:id" element={<PageView />} />
-        <Route path="/albumes/*" element={<Albums />} />
-        <Route path="/nodos" element={<Nodes />} />
-        <Route path="/mapa" element={<MapView />} />
-        <Route path="/ajustes" element={<Settings />} />
-        <Route path="*" element={<Navigate to="/paginas" replace />} />
-      </Routes></Suspense></Guard>
-      {search && <Search onClose={() => setSearch(false)} />}
-    </HashRouter>
+    <>
+      <header className="masthead">
+        <Link to="/" className="brand" aria-label="Tathagata, portada"><img src="/icon.svg" alt="" /><span><b>Tathagata</b><small>Biblioteca de conocimiento</small></span></Link>
+        <Search />
+        <button className="btn primary" onClick={create} aria-label="Crear página"><FilePlus /><span>Crear página</span></button>
+        <Link to="/ajustes" className="icon" aria-label="Ajustes y copias" title="Ajustes y copias"><Gear /></Link>
+      </header>
+      <div className="shell">
+        <div className="side-nav">
+          <nav aria-label="Principal"><h2>Navegación</h2><ul>
+            {NAV.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'}>{label}</NavLink></li>)}
+            <li><button onClick={random}>Página aleatoria</button></li>
+          </ul></nav>
+          <div id="side-slot" />
+          <nav aria-label="Herramientas"><h2>Herramientas</h2><ul>
+            <li><button onClick={create}>Crear página</button></li>
+            <li><NavLink to="/ajustes">Ajustes y copias</NavLink></li>
+          </ul></nav>
+        </div>
+        <Guard key={pathname.split('/')[1]}><Suspense fallback={<main className="page" />}><Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/paginas" element={<Pages />} />
+          <Route path="/paginas/:id" element={<PageView />} />
+          <Route path="/albumes/*" element={<Albums />} />
+          <Route path="/nodos" element={<Nodes />} />
+          <Route path="/mapa" element={<MapView />} />
+          <Route path="/ajustes" element={<Settings />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes></Suspense></Guard>
+      </div>
+      <nav className="bottom" aria-label="Secciones">{NAV.map(([to, label, I]) => <NavLink key={to} to={to} end={to === '/'}><I /><span>{label}</span></NavLink>)}</nav>
+    </>
   )
 }
+
+export const App = () => <HashRouter><Shell /></HashRouter>

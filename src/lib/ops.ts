@@ -16,7 +16,7 @@ export const linkId = (from: string, to: string) => `${from}>${to}`
 export async function createPage(init: Partial<Page> = {}, albumId?: string, doc: JSONContent = EMPTY_DOC) {
   const now = Date.now()
   const page: Page = {
-    id: uid(), title: '', subtitle: '', tagIds: [], color: pick(), templateId: 'portada',
+    id: uid(), title: '', subtitle: '', tagIds: [], color: pick(), templateId: 'enciclopedia',
     fields: [], excerpt: '', createdAt: now, updatedAt: now, ...init,
   }
   await db.transaction('rw', [db.pages, db.contents, db.links, db.placements], async () => {
