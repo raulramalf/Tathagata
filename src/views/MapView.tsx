@@ -149,8 +149,8 @@ export function MapView() {
     const near = (p: Pt, r = 0) => geoDistance(here, p) <= reach + r
     const sat = c.base === 'satelite', pale = c.base === 'relieve' || c.base === 'poblacion'
     const view = { lon, lat, k, w, h, dpr: d, flat: c.flat, locate }
-    // El mapa propio da paso a las calles cuando empiezan a verse pueblos.
-    const use: Layer | null = sat || c.base === 'relieve' ? c.base as Layer : c.base === 'mapa' && c.detail && tileZoom(view) >= 8 ? 'calles' : null
+    // Las calles entran cuando OpenStreetMap ya rotula todos los pueblos; antes los muestra el mapa propio.
+    const use: Layer | null = sat || c.base === 'relieve' ? c.base as Layer : c.base === 'mapa' && c.detail && tileZoom(view) >= 12 ? 'calles' : null
     const col = Object.fromEntries(['sea', 'land', 'border', 'ink', 'bg', 'grid'].map((n) => [n, cssVar(`--${n}`)]))
     if (sat) Object.assign(col, { ink: '#ffffff', bg: '#10151fcc', border: '#ffffffb0', land: '#3b4a3a', sea: '#0c2340' })
     else if (pale || use) Object.assign(col, { ink: '#1c1f2b', bg: '#ffffff', border: pale ? '#6d6a60' : '#a9a48f', land: c.base === 'relieve' ? '#acd0a5' : '#fbf8ee', sea: '#c9dff2', grid: '#b1cde6' })
