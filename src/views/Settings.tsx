@@ -4,7 +4,7 @@ import { Download, Trash2, Upload } from 'lucide-react'
 import { DEFAULT_RELATIONS, db } from '../db'
 import { useRelationTypes, useTags } from '../hooks'
 import { exportLibrary, importLibrary } from '../lib/backup'
-import { demoCount, removeDemo } from '../lib/demo'
+import { articlesMissing, demoCount, loadArticles, removeDemo } from '../lib/demo'
 import { deleteTag } from '../lib/ops'
 import { Field, LiveText, fail } from '../ui'
 
@@ -14,7 +14,7 @@ export function Settings() {
   const [theme, setTheme] = useState(localStorage.getItem('tema') ?? '')
   const [info, setInfo] = useState<{ used?: number; safe?: boolean }>({})
   const [last, setLast] = useState(localStorage.getItem('ultima-copia'))
-  const demo = useLiveQuery(demoCount)
+  const demo = useLiveQuery(demoCount), noArticles = useLiveQuery(articlesMissing)
   const counts = useLiveQuery(async () => ({ paginas: await db.pages.count(), albumes: await db.albums.count(), relaciones: await db.relations.count(), lugares: await db.places.count(), imagenes: await db.images.count() }))
   const tags = useTags() ?? [], types = useRelationTypes() ?? []
   useEffect(() => {
@@ -53,6 +53,8 @@ export function Settings() {
         <p role="status">{busy || msg}</p>
         <p className="muted">La copia es un ZIP abierto: datos en JSON, imágenes originales y cada página en Markdown.</p>
       </section>
+      {noArticles && <section className="set"><h2>Artículos de muestra</h2><p>Añade dos artículos largos de Wikipedia, «Himalaya» y «Antiguo Egipto», con sus fotos y su zona en el mapa. No cambia nada de lo que ya tienes.</p>
+        <button className="btn" onClick={() => run('Añadiendo artículos…', async () => { await loadArticles(); return 'Artículos añadidos. Los verás en Páginas y al pulsar sus zonas en el mapa.' })}>Añadir artículos</button></section>}
       {!!demo && <section className="set"><h2>Ejemplos</h2><p>Hay {demo} páginas de ejemplo en la biblioteca.</p>
         <button className="btn" onClick={() => confirm('¿Eliminar las páginas, álbumes y lugares de ejemplo, incluidos los cambios que hayas hecho en ellos?') && run('Eliminando…', async () => { await removeDemo(); return 'Ejemplos eliminados.' })}><Trash2 />Eliminar ejemplos</button></section>}
       <section className="set"><h2>Apariencia</h2>
@@ -75,7 +77,7 @@ export function Settings() {
             if (n) return alert(`Hay ${n} relaciones con esta categoría. Cámbialas antes de eliminarla.`)
             await db.relationTypes.delete(t.id)
           }}><Trash2 /></button>}</div>)}</section>
-      <p className="muted">Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0). Población por país: Banco Mundial, 2018 (CC BY 4.0). Con conexión, relieve: Terrain Tiles (Mapzen y otras fuentes); satélite: Esri; calles: colaboradores de OpenStreetMap (ODbL).</p>
+      <p className="muted">Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0). Población por país: Banco Mundial, 2018 (CC BY 4.0). Con conexión, relieve: Terrain Tiles (Mapzen y otras fuentes); satélite: Esri; calles: colaboradores de OpenStreetMap (ODbL). Monumentos y búsqueda: Wikipedia (CC BY-SA 4.0) y Nominatim, de OpenStreetMap.</p>
     </main>
   )
 }

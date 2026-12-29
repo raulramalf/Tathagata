@@ -50,7 +50,65 @@ const PLACES: [string, Partial<Place>, string[], string[]][] = [
   ['egipto', { name: 'Egipto', color: '#d9442c', scale: 'territorio', countries: ['818'] }, [], ['egipto']],
 ]
 
-export async function loadDemo() {
+const P_IMG = `${P}img-`
+interface Article { id: string; title: string; subtitle: string; color: string; cover: string; revision: number; wiki: string; fields: [string, string][]; images: { key: string; url: string; file: string; by: string; license: string }[]; doc: JSONContent[] }
+const ARTICLE_PLACES: Record<string, string> = { himalaya: 'himalaya', antiguoegipto: 'egipto' }
+const readArticles = async () => (await import('./articles.json')).default as unknown as Article[]
+
+/** Las fotos se piden a Wikimedia Commons en el momento. Si alguna no llega, el artículo se crea sin ella. */
+async function fetchImages(articles: Article[]) {
+  const stop = AbortSignal.timeout(15000), queue = articles.flatMap((a) => a.images), done = new Set<string>()
+  const worker = async () => {
+    for (let x = queue.shift(); x; x = queue.shift()) try {
+      let r = await fetch(x.url, { signal: stop })
+      if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 4000)); r = await fetch(x.url, { signal: stop }) } // el servicio pide calma: un solo reintento
+      const blob = await r.blob()
+      if (!r.ok || !blob.type.startsWith('image/')) continue
+      await db.images.put({ id: P_IMG + x.key, name: x.file, type: blob.type, blob, createdAt: Date.now() })
+      done.add(x.key)
+    } catch { /* sin conexión o fuera de tiempo */ }
+  }
+  await Promise.all([worker(), worker()])
+  return done
+}
+
+/** Artículos largos tomados de Wikipedia. Se pueden añadir a una biblioteca que ya tenga contenido. */
+export async function loadArticles({ images = true } = {}) {
+  const exist = new Set(await db.pages.where('id').startsWith(P).primaryKeys())
+  const list = (await readArticles()).filter((a) => !exist.has(P + a.id))
+  if (!list.length) return
+  const ready = images ? await fetchImages(list) : new Set<string>()
+  const link = (t: string, href: string): JSONContent => ({ type: 'text', text: t, marks: [{ type: 'link', attrs: { href } }] })
+  await db.transaction('rw', db.tables, async () => {
+    const known = new Set([...exist, ...list.map((a) => P + a.id)])
+    const adapt = (n: JSONContent): JSONContent => ({
+      ...n,
+      ...(n.type === 'storedImage' && { attrs: { ...n.attrs, imageId: P_IMG + n.attrs!.imageId } }),
+      ...(n.marks && { marks: n.marks.map((m) => (m.type === 'pageLink' ? { ...m, attrs: { pageId: P + m.attrs!.pageId } } : m)).filter((m) => m.type !== 'pageLink' || known.has(m.attrs!.pageId)) }),
+      ...(n.content && { content: n.content.map(adapt) }),
+    })
+    const docs = list.map((a): JSONContent => {
+      const shown = a.images.filter((x) => ready.has(x.key)), file = (f: string) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(f.replace(/ /g, '_'))}`
+      return { type: 'doc', content: [
+        ...a.doc.filter((n) => n.type !== 'storedImage' || ready.has(n.attrs!.imageId)).map(adapt),
+        h('Fuente y créditos'),
+        { type: 'paragraph', content: [text('Texto adaptado del artículo '), link(`«${a.wiki}» de Wikipedia`, `https://es.wikipedia.org/w/index.php?oldid=${a.revision}`), text(', de sus colaboradores, con licencia '), link('CC BY-SA 4.0', 'https://creativecommons.org/licenses/by-sa/4.0/deed.es'), text('. Se han quitado las notas, la bibliografía y parte de las imágenes.')] },
+        ...(shown.length ? [{ type: 'bulletList', content: shown.map((x) => ({ type: 'listItem', content: [{ type: 'paragraph', content: [text('Imagen: '), link(x.file, file(x.file)), text(`. ${x.by}, ${x.license}.`)] }] })) }] : []),
+      ] }
+    })
+    for (const a of list) await createPage({ id: P + a.id, title: a.title, subtitle: a.subtitle, color: a.color, fields: a.fields.map(([name, value]) => ({ name, value })), ...(ready.has(a.cover) && { coverId: P_IMG + a.cover }) })
+    for (const [i, a] of list.entries()) {
+      await saveContent(P + a.id, docs[i])
+      const id = ARTICLE_PLACES[a.id]
+      if (!await db.places.get(P + id)) await savePlace(newPlace(id))
+      await linkPlace(P + id, 'page', P + a.id)
+    }
+  })
+}
+const newPlace = (id: string) => ({ id: P + id, name: '', description: '', color: '', scale: 'territorio' as const, countries: [], rings: [], ...PLACES.find((x) => x[0] === id)![1] })
+export const articlesMissing = async () => (await db.pages.bulkGet(Object.keys(ARTICLE_PLACES).map((id) => P + id))).some((p) => !p)
+
+export async function loadDemo(options?: { images?: boolean }) {
   await db.transaction('rw', db.tables, async () => {
     for (const [id, page, doc] of PAGES) await createPage({ ...page, id: P + id }, undefined, { type: 'doc', content: doc })
     // Segunda pasada: ahora ya existen todas las páginas enlazadas.
@@ -60,12 +118,13 @@ export async function loadDemo() {
       for (const x of pages) await place(P + id, 'page', P + x)
     }
     for (const [from, to, typeId, description] of RELATIONS) await createRelation({ from: P + from, to: P + to, typeId, description })
-    for (const [id, x, pages, albums] of PLACES) {
-      await savePlace({ id: P + id, name: '', description: '', color: '', scale: 'territorio', countries: [], rings: [], ...x })
+    for (const [id, , pages, albums] of PLACES) {
+      await savePlace(newPlace(id))
       for (const i of pages) await linkPlace(P + id, 'page', P + i)
       for (const i of albums) await linkPlace(P + id, 'album', P + i)
     }
   })
+  await loadArticles(options)
 }
 
 export const demoCount = () => db.pages.where('id').startsWith(P).count()

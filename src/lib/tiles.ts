@@ -9,6 +9,8 @@ export const SOURCES = {
   satelite: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: 'Imágenes: Esri, Maxar, Earthstar Geographics', link: 'https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9' },
   relieve: { url: (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`, max: 14, relief: true, credit: 'Relieve: Terrain Tiles (Mapzen, SRTM, GMTED, ETOPO1)', link: 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md' },
   calles: { url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, max: 19, credit: '© colaboradores de OpenStreetMap', link: 'https://www.openstreetmap.org/copyright' },
+  vias: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: '', link: '' },
+  rotulos: { url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: '', link: '' },
 } satisfies Record<string, Source>
 export type Layer = keyof typeof SOURCES
 

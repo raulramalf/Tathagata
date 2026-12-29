@@ -92,14 +92,14 @@ describe('enlaces, búsqueda y borrado', () => {
     expect(await ops.searchPages('nada')).toEqual([])
   })
   it('eliminar una página no deja restos', async () => {
-    await loadDemo()
+    await loadDemo({ images: false })
     const [id] = await db.pages.toCollection().primaryKeys()
     await ops.deletePage(id)
     for (const t of ['links', 'relations', 'placements', 'placeRefs', 'contents']) expect(JSON.stringify(await db.table(t).toArray()).includes(`"refId":"${id}"`) || !!(await db.table(t).filter((x) => x.from === id || x.to === id || x.id === id).count())).toBe(false)
   })
   it('los ejemplos se eliminan por completo', async () => {
-    await loadDemo()
-    expect(await demoCount()).toBe(6)
+    await loadDemo({ images: false })
+    expect(await demoCount()).toBe(8)
     expect(await db.links.count()).toBeGreaterThan(4)
     await removeDemo()
     for (const t of ['pages', 'contents', 'albums', 'placements', 'relations', 'links', 'places', 'placeRefs']) expect([t, await db.table(t).count()]).toEqual([t, 0])
@@ -116,7 +116,7 @@ describe('enlaces, búsqueda y borrado', () => {
 
 describe('copias de seguridad', () => {
   it('recupera todo, incluidas las imágenes', async () => {
-    await loadDemo()
+    await loadDemo({ images: false })
     const id = await ops.storeImage(new File([new Uint8Array([1, 2, 250])], 'a.png', { type: 'image/png' }))
     const before = await Promise.all(db.tables.filter((t) => t.name !== 'images').map((t) => t.toArray()))
     const zip = await exportLibrary()

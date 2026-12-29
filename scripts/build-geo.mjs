@@ -39,6 +39,10 @@ if (pending.size) throw new Error(`Sin ciudad correspondiente: ${[...pending].jo
 const towns = settlements.filter((c) => c.population < 50000).sort((a, b) => b.population - a.population)
   .map((c) => [translate(c.name, c.country), +c.loc.coordinates[0].toFixed(3), +c.loc.coordinates[1].toFixed(3), c.population, c.country])
 
+// Barrios y distritos, que solo se rotulan muy de cerca.
+const districts = require('all-the-cities').filter((c) => c.featureCode === 'PPLX').sort((a, b) => b.population - a.population)
+  .map((c) => [c.name, +c.loc.coordinates[0].toFixed(3), +c.loc.coordinates[1].toFixed(3), c.population, c.country])
+
 const es = require('i18n-iso-countries/langs/es.json').countries
 const codes = require('i18n-iso-countries/codes.json')
 const names = {}
@@ -50,8 +54,8 @@ const FIXED = { 'Fiji Islands': '242', Kazakhstan: '398', 'The Democratic Republ
 const iso = new Map(require('country-json/src/country-by-iso-numeric.json').map((x) => [x.country, String(x.iso).padStart(3, '0')]).concat(Object.entries(FIXED)))
 for (const x of require('country-json/src/country-by-population.json')) if (iso.get(x.country) && x.population) population[iso.get(x.country)] = x.population
 
-writeFileSync('src/geo/towns.json', JSON.stringify(towns))
+writeFileSync('src/geo/towns.json', JSON.stringify({ towns, districts }))
 writeFileSync('src/geo/population.json', JSON.stringify(population))
 writeFileSync('src/geo/cities.json', JSON.stringify(cities))
 writeFileSync('src/geo/countries-es.json', JSON.stringify(names))
-console.log(cities.length, 'ciudades,', towns.length, 'pueblos,', Object.keys(population).length, 'países con población,', Object.keys(names).length, 'países')
+console.log(cities.length, 'ciudades,', towns.length, 'pueblos,', districts.length, 'barrios,', Object.keys(population).length, 'países con población,', Object.keys(names).length, 'países')
