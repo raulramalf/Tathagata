@@ -75,7 +75,7 @@ export function Settings() {
             if (n) return alert(`Hay ${n} relaciones con esta categoría. Cámbialas antes de eliminarla.`)
             await db.relationTypes.delete(t.id)
           }}><Trash2 /></button>}</div>)}</section>
-      <p className="muted">Mapas: Natural Earth (dominio público). Ciudades: GeoNames (CC BY 4.0).</p>
+      <p className="muted">Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0). Población por país: Banco Mundial, 2018 (CC BY 4.0). Con conexión, relieve: Terrain Tiles (Mapzen y otras fuentes); satélite: Esri; calles: colaboradores de OpenStreetMap (ODbL).</p>
     </main>
   )
 }

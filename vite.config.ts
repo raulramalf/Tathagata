@@ -23,6 +23,12 @@ export default defineConfig({
         // Todo se guarda en el dispositivo, incluidos los mapas, para funcionar sin conexión.
         globPatterns: ['**/*.{js,css,html,svg,json,woff2}'],
         globIgnores: ['**/*cyrillic*', '**/*greek*', '**/*vietnamese*'],
+        // Las teselas ya vistas de satélite, relieve y calles se conservan un mes.
+        runtimeCaching: [{
+          urlPattern: /^https:\/\/(server\.arcgisonline\.com|s3\.amazonaws\.com\/elevation-tiles-prod|tile\.openstreetmap\.org)\//,
+          handler: 'CacheFirst',
+          options: { cacheName: 'mapas', expiration: { maxEntries: 1500, maxAgeSeconds: 30 * 24 * 3600, purgeOnQuotaError: true }, cacheableResponse: { statuses: [200] } },
+        }],
         maximumFileSizeToCacheInBytes: 6_000_000,
       },
     }),

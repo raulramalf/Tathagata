@@ -1,3 +1,4 @@
+import { tileLat, tileX, tileY, tileZoom } from './tiles'
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { geoArea, geoContains } from 'd3-geo'
@@ -174,5 +175,31 @@ describe('geografía', () => {
     expect(parseCoords('27,98 86,92')).toEqual([86.92, 27.98])
     expect(parseCoords('Lhasa')).toBeNull()
     expect(parseCoords('120, 10')).toBeNull()
+  })
+})
+
+describe('teselas del mapa', () => {
+  it('sitúa coordenadas en la cuadrícula y vuelve', () => {
+    expect([Math.floor(tileX(-3.7, 6)), Math.floor(tileY(40.4, 6))]).toEqual([31, 24])
+    expect(tileLat(tileY(40.4, 9), 9)).toBeCloseTo(40.4, 6)
+    expect(tileY(90, 3)).toBeCloseTo(0, 4)
+  })
+  it('pide más detalle al acercarse, sin pasar del máximo', () => {
+    const z = (k: number) => tileZoom({ lat: 0, k, flat: true }, 18)
+    expect(z(2000)).toBeGreaterThan(z(400))
+    expect(z(1e9)).toBe(18)
+  })
+})
+
+describe('dibujos y comentarios', () => {
+  const doc = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Ra', marks: [{ type: 'comment', attrs: { id: 'c', text: 'ver -- fuente', at: 1 } }] }] },
+    { type: 'drawing', attrs: { height: 320, shapes: [{ type: 'rect', text: 'Sol' }, { type: 'line', text: '' }] } },
+  ] }
+  it('su texto se busca y se exporta', () => {
+    expect(plainText(doc)).toContain('Sol')
+    const md = toMarkdown(doc, () => '', () => '')
+    expect(md).toContain('*[Dibujo: Sol]*')
+    expect(md).toContain('Ra <!-- Comentario: ver – fuente -->')
   })
 })

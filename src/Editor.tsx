@@ -10,11 +10,13 @@ import { Color, FontFamily, FontSize, TextStyle } from '@tiptap/extension-text-s
 import TextAlign from '@tiptap/extension-text-align'
 import Highlight from '@tiptap/extension-highlight'
 import {
-  Baseline, ChevronDown, Columns2, IndentDecrease, IndentIncrease, ListTree, PaintBucket, Plus, RemoveFormatting, Rows3,
+  MessageSquarePlus, Shapes, Baseline, ChevronDown, Columns2, IndentDecrease, IndentIncrease, ListTree, PaintBucket, Plus, RemoveFormatting, Rows3,
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Code, FileSymlink, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered,
   Minus, Quote, Redo2, Strikethrough, Table2, Underline, Undo2,
 } from 'lucide-react'
 import { COLORS } from './db'
+import { Drawing } from './Drawing'
+import { Comment, CommentForm, CommentList, commentTarget } from './Comments'
 import { useImage } from './hooks'
 import { storeImage } from './lib/ops'
 import { BlockStyle, Column, Columns, Hierarchy, insertAfter, newHierarchy, setColumns } from './nodes'
@@ -107,6 +109,8 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
   const edit = useRef(onEdit)
   edit.current = onEdit
   const [picking, setPicking] = useState(false)
+  const [commenting, setCommenting] = useState<[number, number] | null>(null)
+  const [note, setNote] = useState('')
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pending = useRef<JSONContent>(undefined)
   const save = useRef(onSave)
@@ -121,7 +125,7 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
       StarterKit.configure({ link: { openOnClick: false, defaultProtocol: 'https' } }),
       SectionEdit.configure({ onEdit: (pos) => { jump.current = pos; edit.current() } }),
       PageLink, ImageNode, TableKit.configure({ table: { resizable: true } }), TextStyle, Color, FontFamily, FontSize,
-      Highlight.configure({ multicolor: true }), BlockStyle, Column, Columns, Hierarchy,
+      Highlight.configure({ multicolor: true }), BlockStyle, Column, Columns, Hierarchy, Drawing, Comment,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       Placeholder.configure({ placeholder: 'Escribe aquí. Teclea [[ para enlazar otra página.' }),
     ],
@@ -166,8 +170,14 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
 
   return (
     <>
-      {editable && <Toolbar editor={editor} onLinkPage={() => setPicking(true)} />}
-      <EditorContent editor={editor} />
+      {editable && <Toolbar editor={editor} onLinkPage={() => setPicking(true)} onComment={() => setCommenting(commentTarget(editor))} />}
+      <EditorContent editor={editor} onClick={(e) => {
+        const id = (e.target as HTMLElement).closest?.('[data-comment]')?.getAttribute('data-comment') ?? ''
+        setNote(id)
+        if (id && !editable) document.querySelector(`[data-note-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }} />
+      <CommentList editor={editor} active={note} />
+      {commenting && <CommentForm editor={editor} range={commenting} onClose={() => setCommenting(null)} />}
       {picking && (
         <Picker title="Enlazar una página" kinds={['page']} onClose={() => setPicking(false)} onPick={(_k, id, title) => {
           const mark = { type: 'pageLink', attrs: { pageId: id } }
@@ -218,7 +228,7 @@ function Swatches({ colors, names, value, clear, onPick }: { colors: string[]; n
   )
 }
 
-function Toolbar({ editor, onLinkPage }: { editor: TEditor; onLinkPage: () => void }) {
+function Toolbar({ editor, onLinkPage, onComment }: { editor: TEditor; onLinkPage: () => void; onComment: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -229,7 +239,7 @@ function Toolbar({ editor, onLinkPage }: { editor: TEditor; onLinkPage: () => vo
       align: ['center', 'right', 'justify'].find((textAlign) => e.isActive({ textAlign })) ?? 'left',
       color: (e.getAttributes('textStyle').color as string) ?? '', marker: (e.getAttributes('highlight').color as string) ?? '',
       font: (e.getAttributes('textStyle').fontFamily as string) ?? '', size: parseInt(e.getAttributes('textStyle').fontSize) || 0,
-      columns: e.isActive('columns'), list: e.isActive('listItem'), cell: (e.getAttributes(e.isActive('tableHeader') ? 'tableHeader' : 'tableCell').cellColor as string) ?? '',
+      comment: e.isActive('comment'), canComment: !!commentTarget(e), columns: e.isActive('columns'), list: e.isActive('listItem'), cell: (e.getAttributes(e.isActive('tableHeader') ? 'tableHeader' : 'tableCell').cellColor as string) ?? '',
       indent: (e.getAttributes(e.isActive('heading') ? 'heading' : 'paragraph').indent as number) ?? 0,
       line: (e.getAttributes(e.isActive('heading') ? 'heading' : 'paragraph').lineHeight as string) ?? '',
       at: e.state.selection.from, undo: e.can().undo(), redo: e.can().redo(),
@@ -294,6 +304,7 @@ function Toolbar({ editor, onLinkPage }: { editor: TEditor; onLinkPage: () => vo
       {B('Borrar formato', RemoveFormatting, clear)}
       <i />
       {B('Enlazar una página', FileSymlink, () => (s.pageLink ? run().extendMarkRange('pageLink').unsetMark('pageLink').run() : onLinkPage()), s.pageLink)}
+      {B('Comentar', MessageSquarePlus, onComment, s.comment, !s.canComment)}
       {B('Enlace web', Link2, setLink, s.link)}
       <label className="icon" title="Insertar imagen"><ImagePlus /><input type="file" accept="image/*" multiple hidden aria-label="Insertar imagen"
         onChange={async (e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; await insertImages(editor, f) }} /></label>
@@ -301,6 +312,7 @@ function Toolbar({ editor, onLinkPage }: { editor: TEditor; onLinkPage: () => vo
       <Menu label="Dividir en columnas" icon={<Columns2 />} on={s.columns}>{(close) => ([[2, 'Dos columnas'], [3, 'Tres columnas'], [1, 'Sin columnas']] as const).map(([n, l]) =>
         <button type="button" className="item" key={n} disabled={n === 1 && !s.columns} onClick={() => { setColumns(editor, n); close() }}>{l}</button>)}</Menu>
       {B('Insertar jerarquía', ListTree, () => insertAfter(editor, { type: 'hierarchy', attrs: { tree: newHierarchy() } }))}
+      {B('Insertar dibujo con formas y líneas', Shapes, () => insertAfter(editor, { type: 'drawing' }))}
       <i />
       {B('Lista', List, () => run().toggleBulletList().run(), s.bullet)}
       {B('Lista numerada', ListOrdered, () => run().toggleOrderedList().run(), s.ordered)}

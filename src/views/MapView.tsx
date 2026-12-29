@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { geoCentroid, geoContains, geoDistance, geoGraticule, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
+import { geoArea, geoCentroid, geoContains, geoDistance, geoGraticule, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
 import { feature } from 'topojson-client'
 import type { Topology } from 'topojson-specification'
 import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson'
@@ -10,6 +10,8 @@ import url110 from 'world-atlas/countries-110m.json?url'
 import url50 from 'world-atlas/countries-50m.json?url'
 import url10 from 'world-atlas/countries-10m.json?url'
 import urlCities from '../geo/cities.json?url'
+import urlTowns from '../geo/towns.json?url'
+import population from '../geo/population.json'
 import namesEs from '../geo/countries-es.json'
 import { COLORS, db, type Place, type Ring, type Scale } from '../db'
 import { NO_FILTER, compare, pageFilter, useAlbums, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
@@ -17,16 +19,26 @@ import { descendantAlbums, deletePlace, linkPlace, savePlace, uid } from '../lib
 import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
 import { normalize } from '../lib/text'
+import { RELIEF_LEGEND, SOURCES, TileLayer, tileZoom, type Layer } from '../lib/tiles'
 import { Colors, Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
-interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number }
+interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number; pop?: number; density?: number }
 type City = [name: string, lon: number, lat: number, pop: number, cc: string, original?: string]
 interface Cam { lon: number; lat: number; k: number }
-interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; cam: Cam }
+interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; base: Base; detail: boolean; cam: Cam }
+type Base = 'mapa' | 'satelite' | 'relieve' | 'poblacion'
 type Tool = 'explorar' | 'punto' | 'zona' | 'paises'
 type Draft = Omit<Place, 'createdAt' | 'updatedAt'>
-const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, cam: { lon: 60, lat: 25, k: 0 } }
-const MAX = 4_000_000
+const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: 'mapa', detail: true, cam: { lon: 60, lat: 25, k: 0 } }
+const MAX = 40_000_000
+const BASES: [Base, string][] = [['mapa', 'Mapa'], ['satelite', 'Satélite'], ['relieve', 'Relieve'], ['poblacion', 'Población']]
+/** Habitantes por km²: límite superior de cada tramo y su color. */
+const DENSITY: [number, string][] = [[10, '#fdf1dc'], [50, '#fbd9a5'], [100, '#f6b26f'], [250, '#e8804d'], [500, '#c64a3c'], [Infinity, '#81223f']]
+const NO_DATA = '#d9d9de'
+const densityColor = (d?: number) => (d === undefined ? NO_DATA : DENSITY.find(([max]) => d < max)![1])
+const count = (n: number) => n.toLocaleString('es')
+/** Pueblos agrupados en celdas de un grado para dibujar solo los de la zona visible. */
+type Grid = Map<string, City[]>
 let memory = START
 
 const cache = new Map<string, Promise<Country[]>>()
@@ -39,7 +51,8 @@ function loadCountries(url: string) {
       let radius = 0
       const rings = f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.map((p) => p[0])
       for (const r of rings) for (const p of r) radius = Math.max(radius, geoDistance(center, p as Pt))
-      return { id, name: (namesEs as Record<string, string>)[id] ?? f.properties.name, geometry: f.geometry, center, radius, ...mainPart(f.geometry) }
+      const pop = (population as Record<string, number>)[id], km2 = geoArea(f) * 6371 ** 2
+      return { pop, density: pop && pop / km2, id, name: (namesEs as Record<string, string>)[id] ?? f.properties.name, geometry: f.geometry, center, radius, ...mainPart(f.geometry) }
     })
   }).catch((e) => { cache.delete(url); throw e }))
   return cache.get(url)!
@@ -66,7 +79,10 @@ export function MapView() {
   const [picking, setPicking] = useState(false)
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
-  const [geo, setGeo] = useState<{ low?: Country[]; mid?: Country[]; high?: Country[]; cities?: City[] }>({})
+  const [geo, setGeo] = useState<{ low?: Country[]; mid?: Country[]; high?: Country[]; cities?: City[]; towns?: City[]; grid?: Grid }>({})
+  const [town, setTown] = useState<City | null>(null)
+  const [offline, setOffline] = useState(false)
+  const [credits, setCredits] = useState<Layer[]>([])
   const set = (x: Partial<Config>) => setC((o) => ({ ...o, ...x }))
   useEffect(() => { memory = c }, [c])
 
@@ -109,6 +125,18 @@ export function MapView() {
     m.k = Math.max(base() * 0.8, Math.min(MAX, m.k))
   }
 
+  const layers = useRef<Partial<Record<Layer, TileLayer>>>({})
+  const failing = useRef(false), crediting = useRef<Layer | null>(null), flying = useRef(false)
+  /** Poblaciones rotuladas ahora mismo, para poder pulsarlas. */
+  const near2 = useRef<[number, number, City][]>([])
+  const townsIn = (): City[] => {
+    if (!geo.grid) return []
+    const [w, h] = size(), { lon, lat, k } = cam.current, r = Math.min(12, (Math.hypot(w, h) / 2 / k) * 57.3)
+    const rx = Math.min(30, r / Math.max(0.15, Math.cos(lat / 57.3))), out: City[] = []
+    for (let y = Math.floor(lat - r); y <= lat + r; y++) for (let x = Math.floor(lon - rx); x <= lon + rx; x++) out.push(...(geo.grid.get(`${((x + 540) % 360) - 180},${y}`) ?? []))
+    return out.sort((a, b) => b[3] - a[3])
+  }
+
   const draw = () => {
     frame.current = 0
     const cv = canvas.current
@@ -119,7 +147,13 @@ export function MapView() {
     const diag = Math.hypot(w, h) / 2
     const reach = c.flat ? (diag / k > 1 ? 4 : (diag / k) * 1.2) : Math.asin(Math.min(1, diag / k)) + 0.02
     const near = (p: Pt, r = 0) => geoDistance(here, p) <= reach + r
+    const sat = c.base === 'satelite', pale = c.base === 'relieve' || c.base === 'poblacion'
+    const view = { lon, lat, k, w, h, dpr: d, flat: c.flat, locate }
+    // El mapa propio da paso a las calles cuando empiezan a verse pueblos.
+    const use: Layer | null = sat || c.base === 'relieve' ? c.base as Layer : c.base === 'mapa' && c.detail && tileZoom(view) >= 8 ? 'calles' : null
     const col = Object.fromEntries(['sea', 'land', 'border', 'ink', 'bg', 'grid'].map((n) => [n, cssVar(`--${n}`)]))
+    if (sat) Object.assign(col, { ink: '#ffffff', bg: '#10151fcc', border: '#ffffffb0', land: '#3b4a3a', sea: '#0c2340' })
+    else if (pale || use) Object.assign(col, { ink: '#1c1f2b', bg: '#ffffff', border: pale ? '#6d6a60' : '#a9a48f', land: c.base === 'relieve' ? '#acd0a5' : '#fbf8ee', sea: '#c9dff2', grid: '#b1cde6' })
     const fill = (geom: any, style: string, alpha = 1) => { g.beginPath(); path2(geom); g.globalAlpha = alpha; g.fillStyle = style; g.fill(); g.globalAlpha = 1 }
     const line = (style: string, width: number) => { g.strokeStyle = style; g.lineWidth = width; g.stroke() }
 
@@ -132,7 +166,20 @@ export function MapView() {
     const rough = moving.current
     const set3 = zoom > 6 && geo.high && !(rough && zoom < 25) ? geo.high : zoom > 1.6 && geo.mid ? geo.mid : rough ? geo.low : geo.mid ?? geo.low
     const list = (set3 ?? geo.low ?? []).filter((x) => near(x.center, x.radius))
-    for (const x of list) { g.beginPath(); path2(x.geometry); g.fillStyle = col.land; g.fill(); line(c.borders ? col.border : col.land, c.borders ? 0.8 : 1) }
+    for (const x of list) { g.beginPath(); path2(x.geometry); g.fillStyle = c.base === 'poblacion' ? densityColor(x.density) : col.land; g.fill(); line(c.borders ? col.border : col.land, c.borders ? 0.8 : 1) }
+
+    let covered = false
+    if (use) {
+      const layer = (layers.current[use] ??= new TileLayer(SOURCES[use], () => redraw()))
+      g.save()
+      if (!c.flat) { g.beginPath(); path2({ type: 'Sphere' } as any); g.clip() }
+      const { ready, failed } = layer.draw(g, view, !flying.current || !rough)
+      g.restore()
+      covered = use === 'calles' && ready > 0.5
+      if (failed !== failing.current) { failing.current = failed; setOffline(failed) }
+      if (c.borders && use !== 'calles') for (const x of list) { g.beginPath(); path2(x.geometry); line(col.border, sat ? 1.1 : 0.8) }
+    } else if (failing.current) { failing.current = false; setOffline(false) }
+    if (use !== crediting.current) { crediting.current = use; setCredits(use ? [use] : []) }
 
     const editing = draft && tool !== 'explorar' ? draft : null
     const byCountry = new Map<string, Country[]>()
@@ -171,16 +218,32 @@ export function MapView() {
         if (s) label(p.name, s[0], s[1], `700 16px ${family}`, col.ink, on)
       }
     }
-    if (c.cities && geo.cities && zoom > 2.2 && !rough) {
-      const min = zoom < 5 ? 4e6 : zoom < 12 ? 1e6 : zoom < 30 ? 3e5 : 0
+    /* Población: círculos con superficie proporcional a los habitantes. */
+    if (c.base === 'poblacion' && geo.cities && zoom > 1.5) {
+      const unit = Math.min(3.4, 0.55 * zoom ** 0.42)
       let n = 0
-      for (const t of geo.cities) {
-        if (t[3] < min || n > 90) break
+      for (const t of [...geo.cities, ...(zoom > 25 ? townsIn() : [])]) {
+        const r = unit * Math.sqrt(t[3] / 100000)
+        if (n > 700 || (r < 0.9 && zoom < 25)) break
         const s = at([t[1], t[2]])
         if (!s) continue
         n++
-        g.beginPath(); g.arc(s[0], s[1], 2, 0, 7); g.fillStyle = col.ink; g.fill()
-        label(t[0], s[0], s[1] - 7, `400 13px ${family}`, col.ink)
+        g.beginPath(); g.arc(s[0], s[1], Math.max(1.5, r), 0, 7); g.fillStyle = '#2b2f7a59'; g.fill(); line('#2b2f7a', 0.8)
+      }
+    }
+    near2.current = []
+    if (c.cities && geo.cities && zoom > 2.2 && !rough && !covered) {
+      const min = zoom < 5 ? 4e6 : zoom < 12 ? 1e6 : zoom < 30 ? 3e5 : 0
+      let n = 0
+      const floor = zoom < 45 ? 20000 : zoom < 90 ? 8000 : zoom < 180 ? 2500 : 0
+      for (const t of [...geo.cities, ...(zoom > 25 ? townsIn() : [])]) {
+        if (t[3] < (t[3] < 50000 ? floor : min) || n > 160) break
+        const s = at([t[1], t[2]])
+        if (!s) continue
+        n++
+        near2.current.push([s[0], s[1], t])
+        g.beginPath(); g.arc(s[0], s[1], t[3] < 50000 ? 1.6 : 2.2, 0, 7); g.fillStyle = col.ink; g.fill()
+        label(t[0], s[0], s[1] - 7, `${t[3] >= 50000 ? 500 : 400} ${t[3] < 5000 ? 12 : 13}px ${family}`, col.ink)
         boxes.push([s[0] - 4, s[1] - 4, s[0] + 4, s[1] + 4])
       }
     }
@@ -229,12 +292,14 @@ export function MapView() {
       const t = ms ? Math.max(0, Math.min(1, (now - t0) / ms)) : 1, e = t * t * (3 - 2 * t)
       cam.current = { lon: from.lon + dLon * e, lat: from.lat + (end.lat - from.lat) * e, k: Math.exp(Math.log(from.k) + (Math.log(end.k) - Math.log(from.k)) * e) }
       clampCam(); motion()
+      flying.current = t < 1
       if (t < 1) fly.current = requestAnimationFrame(go)
     }
+    flying.current = true
     fly.current = requestAnimationFrame(go)
   }
   const show = (p: Place) => {
-    setFound([p.id]); setSpot(null)
+    setFound([p.id]); setSpot(null); setTown(null)
     if (p.point) return flyTo({ lon: p.point[0], lat: p.point[1], k: base() * { territorio: 4, localidad: 12, edificio: 60 }[p.scale] })
     const center = centerOf(p, geo.low)
     if (!center) return
@@ -291,14 +356,14 @@ export function MapView() {
       redraw()
     },
     pan: (dx, dy) => {
-      cancelAnimationFrame(fly.current)
+      cancelAnimationFrame(fly.current); flying.current = false
       const deg = 57.2958 / cam.current.k, cos = Math.max(0.2, Math.cos(cam.current.lat / 57.2958))
       cam.current.lon -= (dx * deg) / (c.flat ? 1 : cos)
       cam.current.lat += dy * deg * (c.flat ? cos : 1)
       clampCam(); motion()
     },
     zoom: (at, f) => {
-      cancelAnimationFrame(fly.current)
+      cancelAnimationFrame(fly.current); flying.current = false
       const a = locate(at)
       cam.current.k *= f
       clampCam()
@@ -312,7 +377,7 @@ export function MapView() {
     hover: (p) => { pointer.current = p; if (path.length) redraw() },
     click: (p) => {
       const g = locate(p)
-      if (!g) { setFound([]); setSpot(null); return }
+      if (!g) { setFound([]); setSpot(null); setTown(null); return }
       if (tool === 'punto') return setDraft((x) => x && { ...x, point: g })
       if (tool === 'zona') {
         if (freehand) return
@@ -331,6 +396,8 @@ export function MapView() {
         const s = proj(v.point)
         return s && Math.hypot(s[0] - p[0], s[1] - p[1]) < 14
       })
+      const hit = near2.current.map(([x, y, t]) => ({ t, d: Math.hypot(x - p[0], y - p[1]) })).filter((x) => x.d < 14).sort((a, b) => a.d - b.d)[0]
+      setTown(points.length || !hit ? null : hit.t)
       const country = countryAt(g)
       const areas = points.length ? [] : visible.filter((v) => v.rings.some((r) => ringContains(r, g)) || (country && v.countries.includes(country.id)))
       setFound([...points, ...areas].map((v) => v.id))
@@ -352,6 +419,16 @@ export function MapView() {
   // El detalle máximo (3,5 MB) solo se carga al acercarse.
   const deep = c.cam.k > 0 && !!canvas.current && c.cam.k / base() > 5
   useEffect(() => { if (deep && !geo.high) loadCountries(url10).then((high) => setGeo((o) => ({ ...o, high }))).catch(() => {}) }, [deep])
+  const q3 = q.trim().length > 2
+  const wantTowns = (q3 || (c.cam.k > 0 && !!canvas.current && c.cam.k / base() > 20)) && !geo.towns
+  useEffect(() => {
+    if (!wantTowns) return
+    fetch(urlTowns).then((r) => r.json()).then((towns: City[]) => {
+      const grid: Grid = new Map()
+      for (const t of towns) { const key = `${Math.floor(t[1])},${Math.floor(t[2])}`, cell = grid.get(key); if (cell) cell.push(t); else grid.set(key, [t]) }
+      setGeo((o) => ({ ...o, towns, grid }))
+    }).catch(() => {})
+  }, [wantTowns])
   useEffect(redraw)
   useEffect(() => {
     const id = params.get('lugar')
@@ -363,10 +440,19 @@ export function MapView() {
 
   /* ---------- Interfaz ---------- */
   const n = normalize(q.trim()), coords = parseCoords(q)
+  const citiesFound = useMemo(() => {
+    if (!n || coords) return []
+    const out: City[] = []
+    for (const list of [geo.cities ?? [], n.length > 2 ? geo.towns ?? [] : []]) for (const t of list) {
+      if (normalize(t[0]).startsWith(n) || (t[5] && normalize(t[5]).startsWith(n))) out.push(t)
+      if (out.length > 60) break
+    }
+    return [...out].sort((a, b) => +(normalize(b[0]) === n) - +(normalize(a[0]) === n) || b[3] - a[3]).slice(0, 8)
+  }, [n, geo.cities, geo.towns])
   const results = n && !coords ? {
     places: visible.filter((p) => normalize(p.name).includes(n)).slice(0, 6),
     countries: (geo.low ?? []).filter((x) => normalize(x.name).includes(n)).slice(0, 5),
-    cities: (geo.cities ?? []).filter((t) => normalize(t[0]).startsWith(n) || (t[5] && normalize(t[5]).startsWith(n))).slice(0, 6),
+    cities: citiesFound,
   } : null
   const region = useMemo(() => { try { return new Intl.DisplayNames('es', { type: 'region' }) } catch { return null } }, [])
   const current = found.map((id) => (places ?? []).find((p) => p.id === id)).filter((p): p is Place => !!p)
@@ -384,14 +470,16 @@ export function MapView() {
           {results && <ul className="list">
             {results.places.map((p) => <li key={p.id}><button className="grow" onClick={() => { show(p); setQ('') }}><MapPin color={p.color} />{p.name}</button></li>)}
             {results.countries.map((x) => <li key={x.id}><button className="grow" onClick={() => { go(x.label[0], x.label[1], Math.max(1.2, Math.min(12, 0.75 / x.size))); setSpot(x); setFound([]) }}><Landmark />{x.name}</button></li>)}
-            {results.cities.map((t, i) => <li key={i}><button className="grow" onClick={() => go(t[1], t[2], 30)}><span>{t[0]} <small className="muted">{region?.of(t[4])}</small></span></button></li>)}
+            {results.cities.map((t, i) => <li key={i}><button className="grow" onClick={() => { go(t[1], t[2], t[3] >= 50000 ? 60 : 400); setTown(t); setFound([]); setSpot(null) }}><span>{t[0]} <small className="muted">{region?.of(t[4])}</small></span></button></li>)}
             {!results.places.length && !results.countries.length && !results.cities.length && <li className="muted">Sin resultados. Prueba con coordenadas, por ejemplo 27.98, 86.92.</li>}
           </ul>}
           {one ? <PlaceCard place={one} refs={refs.filter((r) => r.placeId === one.id)} onAdd={() => setPicking(true)} onForm={() => { setDraft({ ...one }); setForm(true) }}
               onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onBack={() => setFound([])} pages={pages} albums={albums} />
             : <>
               {current.length > 1 && <><h2>En este punto</h2><ul className="list">{current.map((p) => <li key={p.id}><button className="grow" onClick={() => setFound([p.id])}><MapPin color={p.color} />{p.name}</button></li>)}</ul></>}
-              {spot && !current.length && <div className="spot"><h2>{spot.name}</h2><p className="muted">Todavía no hay nada asociado aquí.</p>
+              {town && !current.length && <div className="spot"><h2>{town[0]}</h2><p>{region?.of(town[4])}{town[3] > 0 && <><br />{count(town[3])} habitantes</>}</p>
+                <button className="btn" onClick={() => { setDraft({ ...blank(), name: town[0], point: [town[1], town[2]], scale: 'localidad' }); setForm(true) }}><Plus />Crear lugar aquí</button></div>}
+              {spot && !town && !current.length && <div className="spot"><h2>{spot.name}</h2>{spot.pop && <p>{count(spot.pop)} habitantes (2018)<br />{count(Math.round(spot.density! * 10) / 10)} por km²</p>}<p className="muted">Todavía no hay nada asociado aquí.</p>
                 <button className="btn" onClick={() => { setDraft({ ...blank(), name: spot.name, countries: [spot.id] }); setForm(true) }}><Plus />Crear lugar con este país</button></div>}
               {!results && <><div className="stack filters-col"><FilterFields value={c.filter} onChange={(filter) => set({ filter })} /></div>
                 <h2>Lugares ({visible.length})</h2>
@@ -401,7 +489,8 @@ export function MapView() {
             </>}
           <h2>Capas</h2>
           <label className="check"><input type="checkbox" checked={c.borders} onChange={(e) => set({ borders: e.target.checked })} />Países actuales</label>
-          <label className="check"><input type="checkbox" checked={c.cities} onChange={(e) => set({ cities: e.target.checked })} />Ciudades</label>
+          <label className="check"><input type="checkbox" checked={c.cities} onChange={(e) => set({ cities: e.target.checked })} />Ciudades y pueblos</label>
+          {c.base === 'mapa' && <label className="check"><input type="checkbox" checked={c.detail} onChange={(e) => set({ detail: e.target.checked })} />Calles al acercarse (con conexión)</label>}
           <div className="row"><SavedViews<Config> section="mapa" current={() => ({ ...c, cam: { ...cam.current } })} onApply={(v) => { set({ ...START, ...v, cam: cam.current }); setTimeout(() => flyTo(v.cam)) }} /></div>
         </section>
       )}
@@ -425,6 +514,11 @@ export function MapView() {
           <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>
           <button className="icon" aria-label={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} title={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} onClick={() => set({ flat: !c.flat })}>{c.flat ? <Globe /> : <MapIcon />}</button>
         </div>
+        <div className="float bases"><div className="seg" role="group" aria-label="Tipo de mapa">{BASES.map(([b, l]) => <button key={b} className={c.base === b ? 'on' : ''} aria-pressed={c.base === b} onClick={() => set({ base: b })}>{l}</button>)}</div></div>
+        {c.base === 'poblacion' && <div className="legend"><b>Habitantes por km²</b>{DENSITY.map(([max, color], i) => <span key={color}><i style={{ background: color }} />{i === 0 ? 'Menos de 10' : max === Infinity ? 'Más de 500' : `${DENSITY[i - 1][0]} a ${max}`}</span>)}<span><i style={{ background: NO_DATA }} />Sin datos</span></div>}
+        {c.base === 'relieve' && <div className="legend"><b>Altitud</b>{RELIEF_LEGEND.map(({ m, color }) => <span key={m}><i style={{ background: color }} />{m ? `${count(m)} m` : 'Nivel del mar'}</span>)}</div>}
+        <p className="credit">{credits.map((x) => <a key={x} href={SOURCES[x].link} target="_blank" rel="noreferrer">{SOURCES[x].credit}</a>)}</p>
+        {offline && <p className="note tiles-off">Esta vista necesita conexión. Mientras tanto se ve el mapa guardado.</p>}
         <div className="scale" ref={scaleBar} aria-hidden />
         {error && <div className="over"><p className="note">{error}</p></div>}
       </div>

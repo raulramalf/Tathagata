@@ -48,6 +48,7 @@
     "@types/topojson-specification": "^1.0.5",
     "@vitejs/plugin-react": "^6.4.0",
     "all-the-cities": "^3.1.0",
+    "country-json": "^2.3.0",
     "fake-indexeddb": "^6.2.9",
     "i18n-iso-countries": "^7.14.0",
     "typescript": "^7.1.2",

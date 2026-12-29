@@ -8,6 +8,8 @@ Funciona en el navegador, sin servidor, cuentas ni IA. Tras la primera visita ta
 
 En el navegador (IndexedDB). No se envían a ningún sitio, así que **cada navegador, dispositivo y dirección web tiene su propia biblioteca**. Para trasladarla o protegerla, usa *Ajustes → Descargar copia*: un ZIP con `datos.json` (reimportable), las imágenes originales y cada página en Markdown.
 
+Única excepción a «sin conexión»: las vistas *Satélite* y *Relieve* del mapa y las calles al acercarse descargan imágenes de Esri, AWS y OpenStreetMap. Esos servicios reciben la zona que miras, nunca tus páginas ni lugares. Lo ya visto se guarda un mes en el dispositivo; las calles se desactivan en *Mapa → Capas*.
+
 ## Desarrollo
 
 Requiere Node 22 o posterior.
@@ -17,7 +19,7 @@ npm install
 npm run dev      # servidor de desarrollo
 npm test         # pruebas
 npm run build    # comprueba tipos y genera dist/
-npm run geo      # regenera ciudades y nombres de países
+npm run geo      # regenera ciudades, pueblos, población y nombres de países
 ```
 
 ## Publicar en Vercel
@@ -45,4 +47,4 @@ Principios del modelo:
 
 ## Créditos
 
-Mapas: Natural Earth (dominio público). Ciudades: GeoNames (CC BY 4.0). Letra: Libertinus Serif (OFL).
+Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0). Población por país: Banco Mundial, 2018 (CC BY 4.0). Con conexión, relieve: Terrain Tiles (Mapzen y otras fuentes); satélite: Esri; calles: colaboradores de OpenStreetMap (ODbL). Letra: Libertinus Serif (OFL).

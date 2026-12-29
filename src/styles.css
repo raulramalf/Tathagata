@@ -322,6 +322,21 @@ a.org-box { display: block } a.org-box:hover { background: var(--soft) } .org-bo
 .prose[contenteditable='true'] .org-scroll { padding-bottom: 44px } .org-wrap.sel { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 9px }
 .org-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font: 14px/1.4 var(--sans); color: var(--dim) }
 
+/* Dibujos y comentarios */
+:root[data-theme='dark'] .drawing [data-shape] { filter: brightness(1.7) saturate(.85) }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) .drawing [data-shape] { filter: brightness(1.7) saturate(.85) } }
+.drawing svg[role='img'] { display: block; width: 100%; height: auto; border-radius: 9px } .drawing svg[role='img']:focus-visible { outline: 2px solid var(--blue) }
+.drawing.on { border: 1px solid var(--line); border-radius: 12px; font: 15px var(--sans); margin: 16px 0 } .drawing.on svg[role='img'] { touch-action: none; user-select: none; background: radial-gradient(var(--line) 1px, transparent 1px) 0 0 / 20px 20px }
+.draw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line) } .draw-bar .icon[aria-pressed='true'] { background: var(--blue); color: #fff }
+.draw-bar i { width: 1px; height: 24px; background: var(--line); margin: 0 4px } .draw-bar select { width: auto; min-height: 36px } .draw-bar .check { margin: 0 5px } .draw-bar .shape-field { width: 190px !important; min-height: 36px }
+.draw-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--line); color: var(--dim) } .draw-foot label { display: flex; align-items: center; gap: 10px }
+.shape-text { height: 100%; display: grid; place-items: center; text-align: center; padding: 6px; font: 500 17px/1.25 var(--sans); overflow-wrap: anywhere; color: var(--ink) }
+.handles rect { fill: none; stroke: var(--blue); stroke-dasharray: 4 4; pointer-events: none } .handles circle { fill: var(--raise); stroke: var(--blue); stroke-width: 3; cursor: grab } .draw-hint { fill: var(--dim); font-size: 18px; pointer-events: none } .drawing.on [data-shape] { cursor: move }
+.comment { background: color-mix(in srgb, #f2b632 26%, transparent); border-bottom: 2px solid #e0a11a; cursor: pointer }
+.comments { clear: left; margin-top: 30px; font: 16px/1.5 var(--sans); column-span: all } .comments h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px }
+.comments li { display: flex; align-items: flex-start; gap: 4px; padding: 11px 10px 11px 14px; border-radius: 9px; background: var(--soft); margin-top: 8px } .comments li.on { background: var(--tint) } .comments p { white-space: pre-line; overflow-wrap: anywhere }
+.quote { border: 0; background: none; padding: 0; text-align: start; color: var(--dim); font-style: italic } button.quote:hover { color: var(--link); text-decoration: underline }
+
 /* Comparar álbumes */
 .versus { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 22px }
 .versus section { border-radius: 14px; padding: 16px; background: color-mix(in srgb, var(--c) 11%, var(--raise)); border-top: 5px solid var(--c); align-self: start }
@@ -357,13 +372,18 @@ a.org-box { display: block } a.org-box:hover { background: var(--soft) } .org-bo
 .seg button { border: 0; border-radius: 0 } .seg button + button { border-left: 1px solid var(--line) }
 .note { background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 9px }
 .over { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; padding: 16px } .over > * { pointer-events: auto }
-.scale { position: absolute; left: 16px; bottom: 18px; border: 2px solid var(--ink); border-top: 0; text-align: center; font-size: 14px; line-height: 1.2; padding-bottom: 2px; white-space: nowrap; pointer-events: none }
+.float.bases { left: 14px; bottom: 18px } .bases .seg { background: var(--raise) } .bases .seg button { min-height: 38px } .bases .seg .on { background: var(--blue); color: #fff }
+.legend { position: absolute; left: 14px; bottom: 106px; display: grid; gap: 3px; padding: 10px 13px; border-radius: 9px; background: var(--raise); border: 1px solid var(--line); font-size: 13px; line-height: 1.3; pointer-events: none } .legend span { display: flex; align-items: center; gap: 8px } .legend i { width: 18px; height: 12px; border-radius: 3px; border: 1px solid #0002 }
+.credit { position: absolute; right: 66px; bottom: 4px; max-width: 60%; font-size: 11px; line-height: 1.3; text-align: end } .credit a { padding: 1px 6px; border-radius: 4px; background: #ffffffd0; color: #333 }
+.tiles-off { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); width: max-content; max-width: 90% }
+.scale { color: #1c1f2b; background: #ffffffc4; border-color: currentColor !important; position: absolute; left: 16px; bottom: 70px; border: 2px solid var(--ink); border-top: 0; text-align: center; font-size: 14px; line-height: 1.2; padding-bottom: 2px; white-space: nowrap; pointer-events: none }
 
 @media (max-width: 1150px) { .sheet-wrap { grid-template-columns: minmax(0, 1fr) } .aside { border-top: 1px solid var(--line); padding-top: 20px } }
 @media (max-width: 900px) {
   .side-nav { display: none }
   .toc-inline { display: block }
   .brand { width: auto }
+  .legend { bottom: 100px; font-size: 12px; padding: 7px 10px }
   .bottom { flex: none; display: flex; border-top: 1px solid var(--line); background: var(--bg); padding-bottom: env(safe-area-inset-bottom) }
   .bottom a { flex: 1; display: grid; justify-items: center; gap: 1px; padding: 7px 0 6px; font-size: 12px; color: var(--dim); border-top: 3px solid transparent; text-decoration: none }
   .bottom a.active { color: var(--link); border-color: var(--blue); font-weight: 700 }

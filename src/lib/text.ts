@@ -22,6 +22,10 @@ const branches = (b: Branch | null | undefined, fn: (b: Branch, depth: number) =
   b.children.forEach((c) => branches(c, fn, depth + 1))
 }
 
+/** Forma de un dibujo. En líneas y flechas, `w` y `h` son el desplazamiento hasta el final. */
+export interface Shape { id: string; type: 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'line' | 'arrow' | 'text'; x: number; y: number; w: number; h: number; color: string; width: number; dash: boolean; fill: boolean; text: string }
+const shapeTexts = (n: JSONContent) => ((n.attrs?.shapes ?? []) as Shape[]).map((s) => s.text).filter(Boolean)
+
 const BLOCKS = new Set(['paragraph', 'heading', 'tableCell', 'tableHeader', 'codeBlock', 'listItem', 'hardBreak'])
 
 export function plainText(doc: JSONContent | undefined): string {
@@ -29,6 +33,7 @@ export function plainText(doc: JSONContent | undefined): string {
   walk(doc, (n) => {
     if (n.type && BLOCKS.has(n.type)) out += ' '
     if (n.text) out += n.text
+    if (n.type === 'drawing') out += ` ${shapeTexts(n).join(' ')}`
     if (n.type === 'hierarchy') branches(n.attrs?.tree, (b) => { out += ` ${b.text}` })
   })
   return out.replace(/\s+/g, ' ').trim()
@@ -64,6 +69,7 @@ export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | 
       if (m.type === 'bold') t = `**${t}**`
       if (m.type === 'italic') t = `*${t}*`
       if (m.type === 'strike') t = `~~${t}~~`
+      if (m.type === 'comment') t = `${t} <!-- Comentario: ${String(m.attrs?.text ?? '').replace(/--+/g, '–')} -->`
       if (m.type === 'link') t = `[${t}](${m.attrs?.href})`
       if (m.type === 'pageLink') { const p = pagePath(m.attrs?.pageId); if (p) t = `[${t}](${p})` }
     }
@@ -79,6 +85,7 @@ export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | 
       case 'codeBlock': return `\`\`\`\n${(n.content ?? []).map((c) => c.text).join('')}\n\`\`\``
       case 'horizontalRule': return '---'
       case 'storedImage': return inline([n])
+      case 'drawing': return `*[Dibujo${shapeTexts(n).length ? `: ${shapeTexts(n).join(', ')}` : ''}]*`
       case 'hierarchy': { const out: string[] = []; branches(n.attrs?.tree, (b, d) => out.push(`${'  '.repeat(d)}- ${b.text}`)); return out.join('\n') }
       case 'bulletList': return (n.content ?? []).map((li) => `- ${indent((li.content ?? []).map(block).join('\n'), '  ')}`).join('\n')
       case 'orderedList': return (n.content ?? []).map((li, i) => `${i + 1}. ${indent((li.content ?? []).map(block).join('\n'), '   ')}`).join('\n')
