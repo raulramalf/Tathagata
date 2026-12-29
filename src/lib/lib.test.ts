@@ -1,11 +1,13 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { geoArea } from 'd3-geo'
+import { geoArea, geoContains } from 'd3-geo'
 import { ROOT, db } from '../db'
 import { albumTree, locations } from '../hooks'
 import { exportLibrary, importLibrary } from './backup'
 import { demoCount, loadDemo, removeDemo } from './demo'
-import { parseCoords, ringContains, ringToPolygon } from './geo'
+import { feature } from 'topojson-client'
+import world from 'world-atlas/countries-50m.json'
+import { mainPart, parseCoords, ringContains, ringToPolygon } from './geo'
 import * as ops from './ops'
 import { toMarkdown } from './text'
 
@@ -126,6 +128,13 @@ describe('geografía', () => {
       expect(ringContains(x, [5, 5])).toBe(true)
       expect(ringContains(x, [50, 5])).toBe(false)
     }
+  })
+  it('rotula cada país dentro de su territorio', () => {
+    const { features } = feature(world as any, world.objects.countries as any) as any
+    const outside = features.filter((f: any) => !geoContains(f.geometry, mainPart(f.geometry).label)).map((f: any) => f.properties.name)
+    expect(outside).toEqual([])
+    const [lon, lat] = mainPart(features.find((f: any) => f.properties.name === 'France').geometry).label
+    expect(lat).toBeGreaterThan(45); expect(lat).toBeLessThan(48); expect(lon).toBeGreaterThan(1); expect(lon).toBeLessThan(4)
   })
   it('lee coordenadas', () => {
     expect(parseCoords('27.98, 86.92')).toEqual([86.92, 27.98])

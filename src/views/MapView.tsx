@@ -14,12 +14,12 @@ import namesEs from '../geo/countries-es.json'
 import { COLORS, db, type Place, type Ring, type Scale } from '../db'
 import { NO_FILTER, compare, pageFilter, useAlbums, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
 import { descendantAlbums, deletePlace, linkPlace, savePlace, uid } from '../lib/ops'
-import { parseCoords, ringContains, ringToPolygon } from '../lib/geo'
+import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
 import { normalize } from '../lib/text'
 import { Colors, Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
-interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number }
+interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number }
 type City = [name: string, lon: number, lat: number, pop: number, cc: string]
 interface Cam { lon: number; lat: number; k: number }
 interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; cam: Cam }
@@ -39,7 +39,7 @@ function loadCountries(url: string) {
       let radius = 0
       const rings = f.geometry.type === 'Polygon' ? f.geometry.coordinates : f.geometry.coordinates.map((p) => p[0])
       for (const r of rings) for (const p of r) radius = Math.max(radius, geoDistance(center, p as Pt))
-      return { id, name: (namesEs as Record<string, string>)[id] ?? f.properties.name, geometry: f.geometry, center, radius }
+      return { id, name: (namesEs as Record<string, string>)[id] ?? f.properties.name, geometry: f.geometry, center, radius, ...mainPart(f.geometry) }
     })
   }).catch((e) => { cache.delete(url); throw e }))
   return cache.get(url)!
@@ -149,9 +149,10 @@ export function MapView() {
     const label = (text: string, x: number, y: number, font: string, color: string, force = false) => {
       g.font = font
       const tw = g.measureText(text).width / 2 + 4, b: [number, number, number, number] = [x - tw, y - 11, x + tw, y + 5]
-      if (!force && boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) return
+      if (!force && boxes.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1])) return false
       boxes.push(b)
       g.textAlign = 'center'; g.lineJoin = 'round'; g.strokeStyle = col.bg; g.lineWidth = 3.5; g.strokeText(text, x, y); g.fillStyle = color; g.fillText(text, x, y)
+      return true
     }
     const at = (p: Pt) => { if (!near(p)) return null; const s = proj(p); return s && s[0] > 0 && s[1] > 0 && s[0] < w && s[1] < h ? s : null }
     const family = 'system-ui, sans-serif'
@@ -170,11 +171,6 @@ export function MapView() {
         if (s) label(p.name, s[0], s[1], `700 16px ${family}`, col.ink, on)
       }
     }
-    if (c.borders && !rough) for (const x of [...list].sort((a, b) => b.radius - a.radius)) {
-      if (x.radius * k < 40 || zoom > 60) continue
-      const s = at(x.center)
-      if (s) label(x.name, s[0], s[1], `500 13px ${family}`, col.ink)
-    }
     if (c.cities && geo.cities && zoom > 2.2 && !rough) {
       const min = zoom < 5 ? 4e6 : zoom < 12 ? 1e6 : zoom < 30 ? 3e5 : 0
       let n = 0
@@ -185,7 +181,13 @@ export function MapView() {
         n++
         g.beginPath(); g.arc(s[0], s[1], 2, 0, 7); g.fillStyle = col.ink; g.fill()
         label(t[0], s[0], s[1] - 7, `400 13px ${family}`, col.ink)
+        boxes.push([s[0] - 4, s[1] - 4, s[0] + 4, s[1] + 4])
       }
+    }
+    if (c.borders && !rough) for (const x of [...list].sort((a, b) => b.size - a.size)) {
+      if (x.size * k < 40 || zoom > 60) continue
+      const s = at(x.label)
+      if (s) for (const dy of [0, 24, -30]) if (label(x.name, s[0], s[1] + dy, `600 13px ${family}`, col.ink)) break // se aparta de las ciudades
     }
 
     if (editing) {
@@ -238,7 +240,7 @@ export function MapView() {
     if (!center) return
     let r = 0.02
     for (const ring of p.rings) for (const v of ring) r = Math.max(r, geoDistance(center, v))
-    for (const x of geo.low ?? []) if (p.countries.includes(x.id)) r = Math.max(r, geoDistance(center, x.center) + Math.min(x.radius, 0.6))
+    for (const x of geo.low ?? []) if (p.countries.includes(x.id)) r = Math.max(r, geoDistance(center, x.label) + Math.min(x.size, 0.6))
     const [w, h] = size()
     flyTo({ lon: center[0], lat: center[1], k: Math.max(base(), (Math.min(w, h) * 0.36) / Math.sin(Math.min(r, 1.5))) })
   }
@@ -381,7 +383,7 @@ export function MapView() {
           {coords && <button className="btn" onClick={() => go(coords[0], coords[1], 40)}><MapPin />Ir a {coords[1]}, {coords[0]}</button>}
           {results && <ul className="list">
             {results.places.map((p) => <li key={p.id}><button className="grow" onClick={() => { show(p); setQ('') }}><MapPin color={p.color} />{p.name}</button></li>)}
-            {results.countries.map((x) => <li key={x.id}><button className="grow" onClick={() => { go(x.center[0], x.center[1], Math.max(1.2, Math.min(12, 0.75 / x.radius))); setSpot(x); setFound([]) }}><Landmark />{x.name}</button></li>)}
+            {results.countries.map((x) => <li key={x.id}><button className="grow" onClick={() => { go(x.label[0], x.label[1], Math.max(1.2, Math.min(12, 0.75 / x.size))); setSpot(x); setFound([]) }}><Landmark />{x.name}</button></li>)}
             {results.cities.map((t, i) => <li key={i}><button className="grow" onClick={() => go(t[1], t[2], 30)}><span>{t[0]} <small className="muted">{region?.of(t[4])}</small></span></button></li>)}
             {!results.places.length && !results.countries.length && !results.cities.length && <li className="muted">Sin resultados. Prueba con coordenadas, por ejemplo 27.98, 86.92.</li>}
           </ul>}
@@ -450,7 +452,7 @@ export function MapView() {
 
 function centerOf(p: Place, countries?: Country[]): Pt | null {
   if (p.point) return p.point
-  const pts: Pt[] = [...p.rings.filter((r) => r.length > 2).map((r) => geoCentroid(ringToPolygon(r)) as Pt), ...(countries ?? []).filter((x) => p.countries.includes(x.id)).map((x) => x.center)]
+  const pts: Pt[] = [...p.rings.filter((r) => r.length > 2).map((r) => geoCentroid(ringToPolygon(r)) as Pt), ...(countries ?? []).filter((x) => p.countries.includes(x.id)).map((x) => x.label)]
   return pts.length === 1 ? pts[0] : pts.length ? (geoCentroid({ type: 'MultiPoint', coordinates: pts }) as Pt) : null
 }
 
