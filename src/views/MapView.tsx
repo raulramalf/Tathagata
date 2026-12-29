@@ -5,7 +5,7 @@ import { geoArea, geoCentroid, geoContains, geoDistance, geoGraticule, geoMercat
 import { feature } from 'topojson-client'
 import type { Topology } from 'topojson-specification'
 import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson'
-import { FileText, Folder, Globe, Hand, Landmark, Map as MapIcon, MapPin, Minus, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
+import { FileText, Folder, Globe, Hand, Landmark, Map as MapIcon, MapPin, Minus, Palette, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
 import url110 from 'world-atlas/countries-110m.json?url'
 import url50 from 'world-atlas/countries-50m.json?url'
 import url10 from 'world-atlas/countries-10m.json?url'
@@ -20,7 +20,8 @@ import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
 import { normalize } from '../lib/text'
 import { RELIEF_LEGEND, SOURCES, TileLayer, tileZoom, type Layer } from '../lib/tiles'
-import { Colors, Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
+import { ColorAlpha } from '../ColorAlpha'
+import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
 interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number; pop?: number; density?: number }
 type City = [name: string, lon: number, lat: number, pop: number, cc: string, original?: string]
@@ -78,6 +79,7 @@ export function MapView() {
   const [spot, setSpot] = useState<Country | null>(null)
   const [panel, setPanel] = useState(innerWidth > 900)
   const [picking, setPicking] = useState(false)
+  const [styling, setStyling] = useState(innerWidth > 900)
   const [q, setQ] = useState('')
   const [error, setError] = useState('')
   const [geo, setGeo] = useState<{ low?: Country[]; mid?: Country[]; high?: Country[]; cities?: City[]; towns?: City[]; grid?: Grid }>({})
@@ -215,7 +217,7 @@ export function MapView() {
         const s = at(p.point)
         if (!s) continue
         const r = on ? 8 : zoom >= LABEL_AT[p.scale] ? 6 : 3.5
-        g.beginPath(); g.arc(s[0], s[1], r, 0, 7); g.fillStyle = p.color; g.fill(); line(col.bg, 2)
+        g.beginPath(); g.arc(s[0], s[1], r, 0, 7); g.globalAlpha = p.lineAlpha ?? 1; g.fillStyle = p.color; g.fill(); line(col.bg, 2); g.globalAlpha = 1
         if (on || zoom >= LABEL_AT[p.scale]) label(p.name, s[0], s[1] - r - 6, `700 15px ${family}`, col.ink, on)
       } else {
         const center = centerOf(p, geo.low)
@@ -267,7 +269,7 @@ export function MapView() {
         if (!stroke.current) dots(live)
       }
       if (tool === 'zona' && !freehand && !path.length) editing.rings.filter((r) => r.length < 150).forEach(dots)
-      if (editing.point) { const s = at(editing.point); if (s) { g.beginPath(); g.arc(s[0], s[1], 8, 0, 7); g.fillStyle = editing.color; g.fill(); line(col.bg, 2.5) } }
+      if (editing.point) { const s = at(editing.point); if (s) { g.beginPath(); g.arc(s[0], s[1], 8, 0, 7); g.globalAlpha = editing.lineAlpha ?? 1; g.fillStyle = editing.color; g.fill(); line(col.bg, 2.5); g.globalAlpha = 1 } }
     }
     if (scaleBar.current) {
       const kmPx = 6371 / k * (c.flat ? Math.cos(lat * Math.PI / 180) : 1), raw = kmPx * 140, p10 = 10 ** Math.floor(Math.log10(raw))
@@ -513,7 +515,8 @@ export function MapView() {
             {tool === 'zona' && <button className="btn" disabled={!path.length && !draft?.rings.length} onClick={() => (path.length ? setPath(path.slice(0, -1)) : setDraft((x) => x && { ...x, rings: x.rings.slice(0, -1) }))}><Undo2 />{path.length ? 'Deshacer' : 'Quitar parte'}</button>}
             {tool !== 'punto' && !path.length && <button className="btn" onClick={() => setTool(tool === 'zona' ? 'paises' : 'zona')}>{tool === 'zona' ? <><Landmark />Añadir países</> : <><PenTool />Añadir trazado</>}</button>}
             <button className="btn primary" disabled={!hasShape} onClick={finish}>Continuar</button><button className="btn" onClick={cancel}>Cancelar</button>
-            {tool !== 'punto' && draft && <ZoneStyle key={draft.id} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} />}
+            <button className="btn" aria-expanded={styling} onClick={() => setStyling(!styling)}><Palette />Color</button>
+            {draft && styling && <div className="line"><ZoneStyle key={draft.id} area={tool !== 'punto'} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} /></div>}
           </>}
         </div>
         <div className="float zoom">
@@ -540,8 +543,7 @@ export function MapView() {
             <Field label="Nombre"><input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
             <Field label="Descripción (opcional)"><textarea rows={2} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
             {draft.point && <Field label="Escala: decide a qué distancia aparece su nombre"><select value={draft.scale} onChange={(e) => setDraft({ ...draft, scale: e.target.value as Scale })}>{Object.entries(SCALES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>}
-            {draft.countries.length || draft.rings.length ? <ZoneStyle value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} />
-              : <><span className="label">Color</span><Colors value={draft.color} onChange={(color) => setDraft({ ...draft, color })} /></>}
+            <ZoneStyle area={!!(draft.countries.length || draft.rings.length)} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} />
             <div className="row"><button className="btn primary">Guardar lugar</button></div>
           </form>
         </Modal>
@@ -557,24 +559,14 @@ function centerOf(p: Place, countries?: Country[]): Pt | null {
   return pts.length === 1 ? pts[0] : pts.length ? (geoCentroid({ type: 'MultiPoint', coordinates: pts }) as Pt) : null
 }
 
-/** Color y transparencia del contorno y del relleno. Guarda su propio estado para que los controles respondan al instante. */
-function ZoneStyle({ value, onChange }: { value: ZoneLook; onChange: (look: Partial<ZoneLook>) => void }) {
+/** Color y transparencia de un punto, o del contorno y el relleno de una zona. Guarda su propio estado para responder al instante. */
+function ZoneStyle({ value, area, onChange }: { value: ZoneLook; area: boolean; onChange: (look: Partial<ZoneLook>) => void }) {
   const [v, setV] = useState<ZoneLook>({ color: value.color, fill: value.fill, lineAlpha: value.lineAlpha, fillAlpha: value.fillAlpha })
   const put = (look: Partial<ZoneLook>) => { setV((o) => ({ ...o, ...look })); onChange(look) }
-  const row = (name: string, color: string, alpha: number, setColor: (c: string) => void, setAlpha: (a: number) => void) => {
-    const clear = Math.round((1 - alpha) * 100)
-    return (
-      <div className="zone-row"><b>{name}</b>
-        <input type="color" value={color} aria-label={`Color del ${name.toLowerCase()}`} title={`Color del ${name.toLowerCase()}`} onChange={(e) => setColor(e.target.value)} />
-        <label><span>Transparencia</span><input type="range" min={0} max={100} value={clear} aria-label={`Transparencia del ${name.toLowerCase()}`} onChange={(e) => setAlpha(1 - +e.target.value / 100)} /></label>
-        <output>{clear} %</output>
-      </div>
-    )
-  }
   return (
-    <div className="zone-style" role="group" aria-label="Aspecto de la zona">
-      {row('Contorno', v.color, v.lineAlpha ?? 1, (color) => put({ color }), (lineAlpha) => put({ lineAlpha }))}
-      {row('Relleno', v.fill ?? v.color, v.fillAlpha ?? FILL_ALPHA, (fill) => put({ fill }), (fillAlpha) => put({ fillAlpha }))}
+    <div className="zone-style" role="group" aria-label={area ? 'Aspecto de la zona' : 'Aspecto del punto'}>
+      <ColorAlpha name={area ? 'Contorno' : 'Punto'} color={v.color} alpha={v.lineAlpha ?? 1} onColor={(color) => put({ color })} onAlpha={(lineAlpha) => put({ lineAlpha })} />
+      {area && <ColorAlpha name="Relleno" color={v.fill ?? v.color} alpha={v.fillAlpha ?? FILL_ALPHA} onColor={(fill) => put({ fill })} onAlpha={(fillAlpha) => put({ fillAlpha })} />}
     </div>
   )
 }
@@ -588,7 +580,7 @@ function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack 
     <div className="spot" style={{ '--accent': place.color } as React.CSSProperties}>
       <header className="head"><h2>{place.name}</h2><button className="icon" aria-label="Volver a la lista" onClick={onBack}><X /></button></header>
       {place.description && <p>{place.description}</p>}
-      {!!(place.countries.length || place.rings.length) && <ZoneStyle key={place.id} value={place} onChange={(look) => { void stylePlace(place.id, look) }} />}
+      <ZoneStyle key={place.id} area={!!(place.countries.length || place.rings.length)} value={place} onChange={(look) => { void stylePlace(place.id, look) }} />
       <ul className="list">{items.map(({ r, x }) => (
         <li key={r.id}><Link className="grow" to={r.kind === 'page' ? `/paginas/${x!.id}` : `/albumes/${x!.id}`}>{r.kind === 'page' ? <FileText color={x!.color} /> : <Folder color={x!.color} />}{x!.title || 'Sin título'}</Link>
           <button className="icon" aria-label={`Quitar ${x!.title}`} onClick={() => db.placeRefs.delete(r.id)}><X /></button></li>

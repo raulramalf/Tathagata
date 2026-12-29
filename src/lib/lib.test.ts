@@ -1,3 +1,4 @@
+import { parseHex, toHex, toHsv } from './color'
 import { tileLat, tileX, tileY, tileZoom } from './tiles'
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -202,4 +203,9 @@ describe('dibujos y comentarios', () => {
     expect(md).toContain('*[Dibujo: Sol]*')
     expect(md).toContain('Ra <!-- Comentario: ver – fuente -->')
   })
+})
+
+it('los colores van y vuelven sin cambiar', () => {
+  for (const c of ['#000000', '#ffffff', '#ff0000', '#2050b8', '#7a7a7a', '#da9a12', '#a8326b']) expect(toHex(toHsv(c))).toBe(c)
+  expect([parseHex('f00'), parseHex(' #2050B8 '), parseHex('rojo')]).toEqual(['#ff0000', '#2050b8', null])
 })
