@@ -8,7 +8,7 @@ Funciona en el navegador, sin servidor, cuentas ni IA. Tras la primera visita ta
 
 En el navegador (IndexedDB). No se envían a ningún sitio, así que **cada navegador, dispositivo y dirección web tiene su propia biblioteca**. Para trasladarla o protegerla, usa *Ajustes → Descargar copia*: un ZIP con `datos.json` (reimportable), las imágenes originales y cada página en Markdown.
 
-Única excepción a «sin conexión»: las vistas *Satélite* y *Relieve* del mapa y las calles al acercarse descargan imágenes de Esri, AWS y OpenStreetMap. Los monumentos cercanos se consultan en Wikipedia, y la búsqueda ampliada en Wikipedia y OpenStreetMap solo al pulsarla. Esos servicios reciben la zona que miras o el texto que buscas, nunca tus páginas ni lugares. Lo ya visto se guarda un mes en el dispositivo; calles y monumentos se desactivan en *Mapa → Capas*.
+Única excepción a «sin conexión»: las vistas *Satélite* (la que se abre al principio) y *Relieve* del mapa y las calles al acercarse descargan imágenes de Esri, AWS y OpenStreetMap. Los monumentos cercanos se consultan en Wikipedia, y la búsqueda ampliada en Wikipedia y OpenStreetMap solo al pulsarla. Esos servicios reciben la zona que miras o el texto que buscas, nunca tus páginas ni lugares. Lo ya visto se guarda un mes en el dispositivo; calles y monumentos se desactivan en *Mapa → Capas*.
 
 ## Desarrollo
 

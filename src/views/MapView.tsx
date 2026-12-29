@@ -23,7 +23,8 @@ import { RELIEF_LEGEND, SOURCES, TileLayer, tileZoom, type Layer } from '../lib/
 import { SitePeek } from '../SitePeek'
 import { loadNature, loadRegions, regionAt, regionRings, type Nature, type Region } from '../lib/regions'
 import { outline, searchOnline, sitesAround, type Guest, type Site } from '../lib/sites'
-import { PagePeek, usePlacePages } from '../PagePeek'
+import { PagePeek } from '../PagePeek'
+import { PlaceDeck, usePlaceSlides } from '../PlaceDeck'
 import { ColorAlpha } from '../ColorAlpha'
 import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
@@ -34,7 +35,9 @@ interface Config { filter: Filter; flat: boolean; borders: boolean; cities: bool
 type Base = 'mapa' | 'satelite' | 'relieve' | 'poblacion'
 type Tool = 'explorar' | 'punto' | 'zona' | 'paises'
 type Draft = Omit<Place, 'createdAt' | 'updatedAt'>
-const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: 'mapa', detail: true, regions: true, nature: true, sites: true, cam: { lon: 60, lat: 25, k: 0 } }
+/** Se abre en satélite, o en la última vista que se haya elegido. */
+const savedBase = (): Base => { const b = localStorage.getItem('mapa-vista') as Base | null; return b && ['mapa', 'satelite', 'relieve', 'poblacion'].includes(b) ? b : 'satelite' }
+const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: savedBase(), detail: true, regions: true, nature: true, sites: true, cam: { lon: 60, lat: 25, k: 0 } }
 const MAX = 40_000_000
 const BASES: [Base, string][] = [['mapa', 'Mapa'], ['satelite', 'Satélite'], ['relieve', 'Relieve'], ['poblacion', 'Población']]
 /** Habitantes por km²: límite superior de cada tramo y su color. */
@@ -116,6 +119,9 @@ export function MapView() {
   const vertex = useRef<[number, number] | null>(null)
   const stroke = useRef<Ring | null>(null)
   const scaleBar = useRef<HTMLDivElement>(null)
+  const deck = useRef<HTMLElement>(null)
+  /** Punto exacto en el que se ha pulsado un lugar; la tarjeta sale de ahí. */
+  const [pressed, setPressed] = useState<{ here: string; at: Pt } | null>(null)
   const size = (): Pt => { const r = canvas.current?.getBoundingClientRect(); return r ? [r.width, r.height] : [1, 1] }
   const base = () => { const [w, h] = size(); return c.flat ? w / 6.4 : Math.min(w, h) * 0.45 }
   const projection = (): GeoProjection => {
@@ -325,6 +331,20 @@ export function MapView() {
       if (tool === 'zona' && !freehand && !path.length) editing.rings.filter((r) => r.length < 150).forEach(dots)
       if (editing.point) { const s = at(editing.point); if (s) { g.beginPath(); g.arc(s[0], s[1], 8, 0, 7); g.globalAlpha = editing.lineAlpha ?? 1; g.fillStyle = editing.color; g.fill(); line(col.bg, 2.5); g.globalAlpha = 1 } }
     }
+    if (anchor) {
+      const s = at(anchor), inside = !!s && s[0] > 0 && s[0] < w && s[1] > 0 && s[1] < h
+      if (s && !one?.point) { g.beginPath(); g.arc(s[0], s[1], 10, 0, 7); g.fillStyle = '#ffffffc4'; g.fill(); line('#1c1f2b', 1.5) }
+      const el = deck.current
+      if (el) {
+        el.style.visibility = inside ? 'visible' : 'hidden'
+        if (s && inside) {
+          const dw = el.offsetWidth, dh = el.offsetHeight, gap = 18, right = s[0] + gap + dw < w - 60, left = s[0] - gap - dw > 10
+          const x = right ? s[0] + gap : left ? s[0] - gap - dw : Math.max(10, Math.min(w - dw - 10, s[0] - dw / 2))
+          const y = right || left ? s[1] - dh + 6 : s[1] - gap - dh > 62 ? s[1] - gap - dh : s[1] + gap
+          el.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.max(62, Math.min(h - dh - 10, y)))}px)`
+        }
+      }
+    }
     if (scaleBar.current) {
       const kmPx = 6371 / k * (c.flat ? Math.cos(lat * Math.PI / 180) : 1), raw = kmPx * 140, p10 = 10 ** Math.floor(Math.log10(raw))
       const km = [5, 2, 1].map((m) => m * p10).find((m) => m <= raw) ?? p10
@@ -360,7 +380,8 @@ export function MapView() {
     fly.current = requestAnimationFrame(go)
   }
   const show = (p: Place) => {
-    setFound([p.id]); setSpot(null); setGuest(null)
+    setFound([p.id]); setSpot(null); setGuest(null); setPressed(null); setView(null)
+    if (!wide && refs.some((r) => r.placeId === p.id)) setPanel(false) // la tarjeta necesita el mapa a la vista
     if (p.point) return flyTo({ lon: p.point[0], lat: p.point[1], k: base() * { territorio: 4, localidad: 12, edificio: 60 }[p.scale] })
     const center = centerOf(p, geo.low)
     if (!center) return
@@ -468,10 +489,12 @@ export function MapView() {
       const zoomed = cam.current.k / base(), area = c.regions && !hit && !points.length && geo.regions && zoomed > 3.5 && zoomed < 400 ? regionAt(geo.regions, g, zoomed < 9) : undefined
       const country = countryAt(g)
       const areas = points.length || hit ? [] : visible.filter((v) => v.rings.some((r) => ringContains(r, g)) || (country && v.countries.includes(country.id)))
-      setFound([...points, ...areas].map((v) => v.id))
+      const ids = [...points, ...areas].map((v) => v.id)
+      setFound(ids); setView(null); setPressed({ here: ids.join(), at: points[0]?.point ?? g })
       setGuest(hit ?? (area && !areas.length ? regionGuest(area) : null))
       setSpot(country ?? null)
-      setPanel(true)
+      if (wide || !refs.some((r) => ids.includes(r.placeId))) setPanel(true)
+      else setPanel(false)
     },
   }
 
@@ -562,9 +585,12 @@ export function MapView() {
   const current = found.map((id) => (places ?? []).find((p) => p.id === id)).filter((p): p is Place => !!p)
   const one = current.length === 1 ? current[0] : null
   const wide = useMedia('(min-width: 901px)')
-  const [unpeeked, setUnpeeked] = useState('') // lugar cuya vista previa se ha cerrado
-  const here = found.join(), articles = usePlacePages(refs.filter((r) => found.includes(r.placeId)))
-  const peek = tool === 'explorar' && guest?.wiki ? <SitePeek key={guest.key} site={guest} onClose={() => setGuest(null)} /> : tool === 'explorar' && articles.length > 0 && unpeeked !== here && <PagePeek key={here} pages={articles} onClose={() => setUnpeeked(here)} />
+  const here = found.join(), slides = usePlaceSlides(refs.filter((r) => found.includes(r.placeId))), reads = slides.filter((x) => x.kind === 'page')
+  /** Tarjeta visible y página abierta al lado, siempre del lugar seleccionado. */
+  const [view, setView] = useState<{ here: string; i: number; read: string; closed: boolean } | null>(null)
+  const look = view?.here === here ? view : { here, i: 0, read: '', closed: false }
+  const anchor = tool === 'explorar' && !guest && slides.length > 0 && !look.closed && current[0] ? (pressed?.here === here ? pressed.at : centerOf(current[0], geo.low)) : null
+  const sitePeek = tool === 'explorar' && guest?.wiki && <SitePeek key={guest.key} site={guest} onClose={() => setGuest(null)} />
   const go = (lon: number, lat: number, z: number) => { flyTo({ lon, lat, k: base() * z }); setQ('') }
   const cityRows = results?.cities.map((t, i) => <li key={i}><button className="grow" onClick={() => goGuest(townGuest(t), t[3] >= 50000 ? 60 : 400)}><span>{t[0]} <small className="muted">{countryName(t[4])}</small></span></button></li>)
   const zoneRows = results?.zones.map(({ x, size }) => <li key={x.key}><button className="grow" onClick={() => goGuest(x, Math.max(1.5, Math.min(300, 0.6 / size)))}><Mountain /><span>{x.name} <small className="muted">{x.note}</small></span></button></li>)
@@ -588,7 +614,7 @@ export function MapView() {
             {!!online?.list?.length && online.q === q.trim() && <li className="muted small">Resultados de © colaboradores de OpenStreetMap</li>}
           </ul>}
           {one ? <PlaceCard place={one} refs={refs.filter((r) => r.placeId === one.id)} onAdd={() => setPicking(true)} onForm={() => { setDraft({ ...one }); setForm(true) }}
-              onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onPeek={articles.length && unpeeked === here ? () => setUnpeeked('') : undefined} onBack={() => setFound([])} pages={pages} albums={albums} />
+              onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onPeek={slides.length && look.closed ? () => setView(null) : undefined} onBack={() => setFound([])} pages={pages} albums={albums} />
             : <>
               {current.length > 1 && <><h2>En este punto</h2><ul className="list">{current.map((p) => <li key={p.id}><button className="grow" onClick={() => setFound([p.id])}><MapPin color={p.color} />{p.name}</button></li>)}</ul></>}
               {guest && !current.length && <div className="spot"><header className="head"><h2>{guest.name}</h2><button className="icon" aria-label="Quitar la selección" onClick={() => { setGuest(null); setSpot(null) }}><X /></button></header>{guest.note && <p className="muted">{guest.note}</p>}
@@ -602,7 +628,7 @@ export function MapView() {
                   {!visible.length && <li className="muted">{places?.length ? 'Ningún lugar coincide con el filtro.' : 'Marca un punto, dibuja una zona o elige países con las herramientas del mapa.'}</li>}
                   {visible.length > 100 && <li className="muted">{visible.length - 100} más. Usa la búsqueda.</li>}</ul></>}
             </>}
-          {!wide && peek}
+          {!wide && sitePeek}
           <h2>Capas</h2>
           <label className="check"><input type="checkbox" checked={c.borders} onChange={(e) => set({ borders: e.target.checked })} />Países actuales</label>
           <label className="check"><input type="checkbox" checked={c.cities} onChange={(e) => set({ cities: e.target.checked })} />Ciudades, pueblos y barrios</label>
@@ -610,7 +636,7 @@ export function MapView() {
           <label className="check"><input type="checkbox" checked={c.nature} onChange={(e) => set({ nature: e.target.checked })} />Ríos, montañas, islas y mares</label>
           <label className="check"><input type="checkbox" checked={c.sites} onChange={(e) => set({ sites: e.target.checked })} />Monumentos y sitios (con conexión)</label>
           {c.base === 'mapa' && <label className="check"><input type="checkbox" checked={c.detail} onChange={(e) => set({ detail: e.target.checked })} />Calles al acercarse (con conexión)</label>}
-          <div className="row"><SavedViews<Config> section="mapa" current={() => ({ ...c, cam: { ...cam.current } })} onApply={(v) => { set({ ...START, ...v, cam: cam.current }); setTimeout(() => flyTo(v.cam)) }} /></div>
+          <div className="row"><SavedViews<Config> section="mapa" current={() => ({ ...c, cam: { ...cam.current } })} onApply={(v) => { set({ ...START, ...v, base: v.base ?? 'mapa', cam: cam.current }); setTimeout(() => flyTo(v.cam)) }} /></div>
         </section>
       )}
       <div className="canvas map">
@@ -632,11 +658,13 @@ export function MapView() {
             {draft && styling && <div className="line"><ZoneStyle key={draft.id} area={tool !== 'punto'} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} /></div>}
           </>}
         </div>
+        {anchor && <PlaceDeck ref={deck} name={current.map((p) => p.name).join(' · ')} slides={slides} index={look.i} onIndex={(i) => setView({ ...look, i, read: look.read && slides[i].kind === 'page' ? slides[i].id : look.read })}
+          onRead={wide ? (id) => setView({ ...look, read: id }) : undefined} onEdit={panel ? undefined : () => setPanel(true)} onClose={() => setView({ ...look, closed: true, read: '' })} />}
         <div className="float zoom">
           <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>
           <button className="icon" aria-label={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} title={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} onClick={() => set({ flat: !c.flat })}>{c.flat ? <Globe /> : <MapIcon />}</button>
         </div>
-        <div className="float bases"><div className="seg" role="group" aria-label="Tipo de mapa">{BASES.map(([b, l]) => <button key={b} className={c.base === b ? 'on' : ''} aria-pressed={c.base === b} onClick={() => set({ base: b })}>{l}</button>)}</div></div>
+        <div className="float bases"><div className="seg" role="group" aria-label="Tipo de mapa">{BASES.map(([b, l]) => <button key={b} className={c.base === b ? 'on' : ''} aria-pressed={c.base === b} onClick={() => { localStorage.setItem('mapa-vista', b); set({ base: b }) }}>{l}</button>)}</div></div>
         {c.base === 'poblacion' && <div className="legend"><b>Habitantes por km²</b>{DENSITY.map(([max, color], i) => <span key={color}><i style={{ background: color }} />{i === 0 ? 'Menos de 10' : max === Infinity ? 'Más de 500' : `${DENSITY[i - 1][0]} a ${max}`}</span>)}<span><i style={{ background: NO_DATA }} />Sin datos</span></div>}
         {c.base === 'relieve' && <div className="legend"><b>Altitud</b>{RELIEF_LEGEND.map(({ m, color }) => <span key={m}><i style={{ background: color }} />{m ? `${count(m)} m` : 'Nivel del mar'}</span>)}</div>}
         <p className="credit">{credits.map((x) => <a key={x} href={SOURCES[x].link} target="_blank" rel="noreferrer">{SOURCES[x].credit}</a>)}</p>
@@ -644,7 +672,7 @@ export function MapView() {
         <div className="scale" ref={scaleBar} aria-hidden />
         {error && <div className="over"><p className="note">{error}</p></div>}
       </div>
-      {wide && peek}
+      {wide && (sitePeek || (tool === 'explorar' && reads.some((x) => x.id === look.read) && <PagePeek id={look.read} pages={reads} onPick={(id) => setView({ ...look, read: id, i: slides.findIndex((x) => x.id === id) })} onClose={() => setView({ ...look, read: '' })} />))}
       {form && draft && (
         <Modal title={places?.some((p) => p.id === draft.id) ? 'Editar lugar' : 'Nuevo lugar'} onClose={() => { setForm(false); if (tool === 'explorar') setDraft(null) }}>
           <form className="stack" onSubmit={async (e) => {
@@ -705,7 +733,7 @@ function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack,
         <li key={r.id}><Link className="grow" to={r.kind === 'page' ? `/paginas/${x!.id}` : `/albumes/${x!.id}`}>{r.kind === 'page' ? <FileText color={x!.color} /> : <Folder color={x!.color} />}{x!.title || 'Sin título'}</Link>
           <button className="icon" aria-label={`Quitar ${x!.title}`} onClick={() => db.placeRefs.delete(r.id)}><X /></button></li>
       ))}{!items.length && <li className="muted">Sin páginas ni álbumes asociados.</li>}</ul>
-      {onPeek && <button className="btn" onClick={onPeek}><FileText />Ver vista previa</button>}
+      {onPeek && <button className="btn" onClick={onPeek}><FileText />Ver contenido en el mapa</button>}
       <div className="row"><button className="btn primary" onClick={onAdd}><Plus />Asociar</button><button className="btn" onClick={onForm}><Pencil />Editar</button><button className="btn" onClick={onShape}>Cambiar forma</button>
         <button className="icon danger" aria-label="Eliminar lugar" onClick={() => confirm(`¿Eliminar «${place.name}» del mapa? Las páginas y álbumes se conservan.`) && deletePlace(place.id)}><Trash2 /></button></div>
     </div>
