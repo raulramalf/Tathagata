@@ -27,6 +27,9 @@
 @property --land { syntax: '<color>'; inherits: true; initial-value: #f8f3e2 }
 @property --border { syntax: '<color>'; inherits: true; initial-value: #a99f7c }
 @property --grid { syntax: '<color>'; inherits: true; initial-value: #a9c4e6 }
+@property --raise { syntax: '<color>'; inherits: true; initial-value: #fff }
+@property --line { syntax: '<color>'; inherits: true; initial-value: #e1e4ec }
+@property --dim { syntax: '<color>'; inherits: true; initial-value: #5b6072 }
 
 * { box-sizing: border-box; min-width: 0 }
 html, body, #root { height: 100% }
@@ -102,6 +105,7 @@ textarea { resize: vertical }
 .field { display: grid; gap: 4px }
 .field > span, .label { font-size: 15px; color: var(--dim) }
 .check { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer }
+.edge { flex: none }
 .dot { width: 12px; height: 12px; border-radius: 50%; flex: none }
 .colors { display: flex; flex-wrap: wrap; gap: 8px }
 .colors button { width: 36px; height: 36px; border: 0; border-radius: 50% }

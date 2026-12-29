@@ -26,7 +26,6 @@
     "@tiptap/starter-kit": "^3.35.3",
     "d3-force": "^3.0.1",
     "d3-geo": "^3.1.2",
-    "d3-polygon": "^3.0.2",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "fflate": "^0.8.4",
@@ -40,7 +39,6 @@
   "devDependencies": {
     "@types/d3-force": "^3.0.10",
     "@types/d3-geo": "^3.1.1",
-    "@types/d3-polygon": "^3.0.2",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

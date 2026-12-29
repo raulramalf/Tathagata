@@ -2,11 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force'
-import { polygonHull } from 'd3-polygon'
 import { Crosshair, EyeOff, Maximize, Minus, Pin, Plus, SlidersHorizontal, Waypoints, X } from 'lucide-react'
 import { db, type Page } from '../db'
-import { NO_FILTER, compare, pageFilter, useAlbums, usePages, usePlacements, useRelationTypes, useTags, type Filter } from '../hooks'
+import { NO_FILTER, compare, imageUrl, pageFilter, useAlbums, usePages, usePlacements, useRelationTypes, useTags, type Filter } from '../hooks'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
+import { FONT, drawBadges, drawEdge, drawGrid, drawNode, drawPill, shade, type Theme } from '../lib/nodeArt'
 import { matchRank, normalize } from '../lib/text'
 import { Empty, FilterFields, SavedViews } from '../ui'
 import { RelationForm, Relations } from './PageView'
@@ -115,72 +115,68 @@ export function Nodes() {
     return shown.current.nodes.findLast((n) => Math.hypot(n.x - x, n.y - y) < n.r + slack)
   }
 
+  const pictures = useRef(new Map<string, HTMLImageElement>())
+  const picture = (id?: string) => {
+    if (!id) return
+    let img = pictures.current.get(id)
+    if (!img) {
+      pictures.current.set(id, img = new Image())
+      img.onload = () => redraw()
+      imageUrl(id).then((u) => { if (u) img!.src = u })
+    }
+    return img
+  }
+
   const draw = () => {
     frame.current = 0
     const cv = canvas.current
     if (!cv) return
-    const g = cv.getContext('2d')!, d = devicePixelRatio || 1, [w, h] = size(), { x, y, k } = cam.current
-    const ink = cssVar('--ink'), bg = cssVar('--bg')
+    const g = cv.getContext('2d')!, d = devicePixelRatio || 1, [w, h] = size(), { x, y, k } = cam.current, s = 1 / k
+    const theme: Theme = { ink: cssVar('--ink'), dim: cssVar('--dim'), bg: cssVar('--bg'), raise: cssVar('--raise'), line: cssVar('--line') }
     g.setTransform(d, 0, 0, d, 0, 0)
     g.clearRect(0, 0, w, h)
+    drawGrid(g, w, h, cam.current, theme.line)
     g.translate(w / 2, h / 2); g.scale(k, k); g.translate(x, y)
     const { nodes: ns, edges: es } = shown.current
-    const lit = hover.current ?? (selected || null)
+    const lit = [hover.current, selected].find((id) => id && ns.some((n) => n.id === id)) ?? null
     const near = new Set<string>(lit ? [lit] : [])
     if (lit) for (const e of es) { if (e.source.id === lit) near.add(e.target.id); if (e.target.id === lit) near.add(e.source.id) }
-    const dim = lit && ns.some((n) => n.id === lit) ? (on: boolean) => (on ? 1 : 0.22) : () => 1
+    const dark = +(theme.bg.match(/\d+/)?.[0] ?? 255) < 90, tone = (color: string) => (dark ? shade(color, 0.28) : color)
+    const fade = (on: boolean) => (!lit || on ? 1 : 0.2)
 
-    if (c.group !== 'ninguno') {
-      const members = new Map<string, N[]>()
-      for (const n of ns) for (const gr of n.groups) if (gr && !c.offGroups.includes(gr)) members.set(gr, [...(members.get(gr) ?? []), n])
-      const titles: Pt[] = []
-      for (const [id, m] of members) {
-        const info = groupInfo(id)
-        const pts = m.flatMap((n) => Array.from({ length: 10 }, (_, i): Pt => [n.x + Math.cos(i * 0.628) * (n.r + 18), n.y + Math.sin(i * 0.628) * (n.r + 18)]))
-        const hull = polygonHull(pts)
-        if (!hull) continue
-        g.beginPath(); hull.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.closePath()
-        g.fillStyle = info.color; g.strokeStyle = info.color; g.lineJoin = 'round'
-        g.globalAlpha = 0.1; g.fill(); g.globalAlpha = 0.45; g.lineWidth = 1.5 / k; g.stroke()
-        const top = hull.reduce((a, b) => (b[1] < a[1] ? b : a))
-        const fs = Math.max(13, 13 / k), spot: Pt = [top[0], top[1] - 6 / k]
-        while (titles.some((t) => Math.abs(t[0] - spot[0]) < fs * 9 && Math.abs(t[1] - spot[1]) < fs * 1.1)) spot[1] -= fs * 1.15
-        titles.push(spot)
-        g.globalAlpha = 1; g.font = `700 ${fs}px system-ui, sans-serif`; g.textAlign = 'center'; g.fillText(info.name, ...spot)
-      }
-    }
+    const groupColor = new Map(c.group === 'ninguno' ? [] : [...new Set(ns.flatMap((n) => n.groups))].filter((id) => !c.offGroups.includes(id)).map((id) => [id, groupInfo(id).color]))
+
+    const captions: { e: E; at: Pt; on: boolean }[] = []
     for (const e of es) {
-      const { source: a, target: b } = e
-      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1
-      const cx = (a.x + b.x) / 2 - dy * e.bend, cy = (a.y + b.y) / 2 + dx * e.bend
-      const on = a.id === lit || b.id === lit
-      g.globalAlpha = dim(on) * (e.dashed ? 0.7 : 1)
-      g.strokeStyle = g.fillStyle = e.color
-      g.lineWidth = (on ? 2.6 : 1.6) / Math.max(k, 0.6)
-      g.setLineDash(e.dashed ? [5, 5] : [])
-      g.beginPath(); g.moveTo(a.x, a.y); g.quadraticCurveTo(cx, cy, b.x, b.y); g.stroke()
-      g.setLineDash([])
-      if (e.directed) {
-        const ang = Math.atan2(b.y - cy, b.x - cx), tx = b.x - Math.cos(ang) * (b.r + 3), ty = b.y - Math.sin(ang) * (b.r + 3), s = 8
-        g.beginPath(); g.moveTo(tx, ty); g.lineTo(tx - s * Math.cos(ang - 0.45), ty - s * Math.sin(ang - 0.45)); g.lineTo(tx - s * Math.cos(ang + 0.45), ty - s * Math.sin(ang + 0.45)); g.fill()
-      }
-      if (e.label && len * k > 90 && (on || k > 1.3)) {
-        const fx = (a.x + 2 * cx + b.x) / 4, fy = (a.y + 2 * cy + b.y) / 4
-        g.font = `500 ${12 / k}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'
-        g.lineWidth = 4 / k; g.strokeStyle = bg; g.strokeText(e.label, fx, fy); g.fillText(e.label, fx, fy); g.textBaseline = 'alphabetic'
-      }
+      const on = !!lit && (e.source.id === lit || e.target.id === lit)
+      g.globalAlpha = lit ? (on ? 1 : 0.13) : 0.75
+      const at = drawEdge(g, e.source, e.target, { ...e, color: tone(e.color), width: (on ? 2.4 : 1.6) / Math.max(k, 0.6) })
+      const room = Math.hypot(e.source.x - e.target.x, e.source.y - e.target.y) * k
+      if (at && e.label && room > 130 && (on || (!lit && (es.length <= 30 || k > 1.3)))) captions.push({ e, at, on })
     }
     for (const n of ns) {
-      g.globalAlpha = dim(near.has(n.id))
-      g.beginPath(); g.arc(n.x, n.y, n.r, 0, 7); g.fillStyle = n.page.color; g.fill()
-      g.lineWidth = 2.5; g.strokeStyle = n.id === selected || n.id === connect ? ink : bg; g.stroke()
-      if (ns.length <= 40 || k * n.r > 7 || near.has(n.id)) {
-        const fs = 13 / Math.min(k, 1.6)
-        g.font = `${near.has(n.id) ? 700 : 500} ${fs}px system-ui, sans-serif`; g.textAlign = 'center'
-        const t = n.page.title || 'Sin título', label = t.length > 28 ? `${t.slice(0, 27)}…` : t
-        g.lineWidth = 4 / k; g.strokeStyle = bg; g.lineJoin = 'round'
-        g.strokeText(label, n.x, n.y + n.r + fs + 1); g.fillStyle = ink; g.fillText(label, n.x, n.y + n.r + fs + 1)
-      }
+      g.globalAlpha = fade(near.has(n.id))
+      drawNode(g, n, { title: n.page.title, color: n.page.color, image: picture(n.page.coverId), k, active: n.id === selected || n.id === connect || n.id === hover.current, theme })
+      if (groupColor.size) drawBadges(g, n, n.groups.flatMap((id) => groupColor.get(id) ?? []), k, theme)
+    }
+    g.globalAlpha = 1
+    for (const { e, at } of captions) drawPill(g, e.label, ...at, { s, size: 12, weight: 500, color: theme.ink, fill: theme.raise, border: tone(e.color) })
+
+    /* Títulos: primero los destacados y los más conectados; los que se pisarían esperan al acercarse. */
+    const boxes: number[][] = captions.map(({ e, at }) => { const half = (e.label.length * 3.4 + 10) * s; return [at[0] - half, at[1] - 11 * s, at[0] + half, at[1] + 11 * s] })
+    let left = ns.length <= 60 ? Infinity : k < 0.45 ? 30 : k < 0.8 ? 70 : 200
+    const u = 1 / Math.min(Math.max(k, 0.01), 1.5)
+    for (const n of [...ns].sort((a, b) => +near.has(b.id) - +near.has(a.id) || b.r - a.r)) {
+      const strong = n.id === lit, on = near.has(n.id), t = n.page.title || 'Sin título', text = t.length > 30 ? `${t.slice(0, 29).trimEnd()}…` : t
+      g.font = `${strong ? 700 : 600} ${13.5 * u}px ${FONT}`
+      const half = g.measureText(text).width / 2 + 3 * u, y0 = n.y + n.r + 7 * u, box = [n.x - half, y0, n.x + half, y0 + 16 * u]
+      if (!strong && (left <= 0 || boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])
+        || ns.some((o) => o !== n && o.x + o.r > box[0] && o.x - o.r < box[2] && o.y + o.r > box[1] && o.y - o.r < box[3]))) continue
+      left--
+      boxes.push(box)
+      g.globalAlpha = lit ? (on ? 1 : 0.28) : 1
+      g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 4 * u; g.strokeStyle = theme.bg
+      g.strokeText(text, n.x, y0 + 13 * u); g.fillStyle = theme.ink; g.fillText(text, n.x, y0 + 13 * u)
     }
     g.globalAlpha = 1
   }
@@ -196,19 +192,19 @@ export function Nodes() {
     if (!ns.length || !canvas.current) return
     const xs = ns.map((n) => n.x), ys = ns.map((n) => n.y), [w, h] = size()
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys)
-    cam.current = { x: -(x0 + x1) / 2, y: -(y0 + y1) / 2, k: Math.min(1.6, Math.max(0.1, Math.min(w / (x1 - x0 + 160), h / (y1 - y0 + 140)))) }
+    cam.current = { x: -(x0 + x1) / 2, y: -(y0 + y1) / 2, k: Math.min(1.35, Math.max(0.1, Math.min(w / (x1 - x0 + 190), h / (y1 - y0 + 210)))) }
     camLater(); redraw()
   }
 
   useEffect(() => {
     if (!graph || !positions) return
     const pins = new Map(positions.map((p) => [p.id, p]))
-    const anchors = new Map([...graph.groups.keys()].map((id, i, all) => [id, [Math.cos((i / all.length) * 6.283) * 60 * Math.sqrt(graph.list.length), Math.sin((i / all.length) * 6.283) * 60 * Math.sqrt(graph.list.length)] as Pt]))
+    const anchors = new Map([...graph.groups.keys()].map((id, i, all) => [id, [Math.cos((i / all.length) * 6.283) * 85 * Math.sqrt(graph.list.length), Math.sin((i / all.length) * 6.283) * 85 * Math.sqrt(graph.list.length)] as Pt]))
     const ns = graph.list.map((page, i) => {
       const old = nodes.current.get(page.id), pin = pins.get(page.id)
-      const n: N = old ?? { id: page.id, page, r: 9, groups: [], x: Math.cos(i * 2.4) * 28 * Math.sqrt(i + 1), y: Math.sin(i * 2.4) * 28 * Math.sqrt(i + 1) }
+      const n: N = old ?? { id: page.id, page, r: 9, groups: [], x: Math.cos(i * 2.4) * 42 * Math.sqrt(i + 1), y: Math.sin(i * 2.4) * 42 * Math.sqrt(i + 1) }
       n.page = page
-      n.r = 9 + Math.min(16, 2.6 * Math.sqrt(graph.degree.get(page.id) ?? 0))
+      n.r = 17 + Math.min(17, 3.2 * Math.sqrt(graph.degree.get(page.id) ?? 0))
       n.groups = graph.groupsOf.get(page.id) ?? []
       if (n !== grabbed.current) { n.fx = pin?.x; n.fy = pin?.y; if (pin) { n.x = pin.x; n.y = pin.y } }
       nodes.current.set(page.id, n)
@@ -220,15 +216,15 @@ export function Nodes() {
       const key = [from, to].sort().join(), i = seen.get(key) ?? 0
       seen.set(key, i + 1)
       const side = from < to ? 1 : -1
-      return { ...e, source: at.get(from)!, target: at.get(to)!, bend: side * (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.22 }
+      return { ...e, source: at.get(from)!, target: at.get(to)!, bend: side * (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.24 + side * 0.07 }
     })
     shown.current = { nodes: ns, edges: es }
     sim.current?.stop()
     const grouped = c.group !== 'ninguno'
     const s = forceSimulation(ns)
-      .force('charge', forceManyBody<N>().strength(-320).distanceMax(600))
-      .force('link', forceLink<N, any>(es.map((e) => ({ source: e.source, target: e.target }))).distance(110).strength(grouped ? 0.12 : 0.45))
-      .force('hit', forceCollide<N>((n) => n.r + 20))
+      .force('charge', forceManyBody<N>().strength(-620).distanceMax(800))
+      .force('link', forceLink<N, any>(es.map((e) => ({ source: e.source, target: e.target }))).distance(175).strength(grouped ? 0.12 : 0.45))
+      .force('hit', forceCollide<N>((n) => n.r + 24))
       .force('x', forceX<N>((n) => (grouped ? anchors.get(n.groups[0] ?? '')?.[0] ?? 0 : 0)).strength(grouped ? 0.22 : 0.05))
       .force('y', forceY<N>((n) => (grouped ? anchors.get(n.groups[0] ?? '')?.[1] ?? 0 : 0)).strength(grouped ? 0.22 : 0.05))
       .stop()
@@ -305,8 +301,8 @@ export function Nodes() {
           {found.length > 0 && <ul className="list">{found.map((p) => <li key={p.id}><button className="grow" onClick={() => goTo(p.id)}>{p.title || 'Sin título'}</button></li>)}</ul>}
           <div className="stack filters-col"><FilterFields value={c.filter} onChange={(filter) => set({ filter })} /></div>
           <h2>Conexiones</h2>
-          {(types ?? []).map((t) => <label className="check" key={t.id}><input type="checkbox" checked={!c.offTypes.includes(t.id)} onChange={() => set({ offTypes: toggle(c.offTypes, t.id) })} /><i className="dot" style={{ background: t.color }} />{t.name}</label>)}
-          <label className="field"><span>Enlaces del texto</span><select value={c.links} onChange={(e) => set({ links: e.target.value as Config['links'] })}>
+          {(types ?? []).map((t) => <label className="check" key={t.id}><input type="checkbox" checked={!c.offTypes.includes(t.id)} onChange={() => set({ offTypes: toggle(c.offTypes, t.id) })} /><EdgeSample color={t.color} directed={t.directed} />{t.name}</label>)}
+          <label className="field"><span className="row">Enlaces del texto<EdgeSample color="#7c88a6" directed dashed /></span><select value={c.links} onChange={(e) => set({ links: e.target.value as Config['links'] })}>
             <option value="elegidos">Solo los que marqué</option><option value="todos">Todos</option><option value="ninguno">Ninguno</option></select></label>
           <label className="check"><input type="checkbox" checked={c.isolated} onChange={(e) => set({ isolated: e.target.checked })} />Páginas sin conexiones</label>
           <h2>Grupos</h2>
@@ -347,5 +343,15 @@ export function Nodes() {
       )}
       {pair && <RelationForm from={pair[0]} to={pair[1]} onClose={() => setPair(null)} />}
     </main>
+  )
+}
+
+/** Muestra en miniatura de cómo se dibuja cada conexión. */
+function EdgeSample({ color, directed, dashed }: { color: string; directed?: boolean; dashed?: boolean }) {
+  return (
+    <svg className="edge" width="34" height="12" viewBox="0 0 34 12" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" aria-hidden>
+      <path d={directed ? 'M2 6h22' : 'M2 6h30'} strokeDasharray={dashed ? '0.5 5' : undefined} />
+      {directed && <path d="M32 6 22.5 1.7 25 6l-2.5 4.3z" fill={color} stroke="none" />}
+    </svg>
   )
 }
