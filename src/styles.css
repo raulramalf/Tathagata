@@ -541,3 +541,14 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
 .progress progress::-moz-progress-bar { background: light-dark(#1b7551, #5fcf9f) }
 .book p span { display: block }
 @media (max-width: 760px) { .tabs { flex-wrap: wrap; gap: 4px 0 } .tabs > .btn:not(.state), .tabs > .icon { width: 36px; min-width: 0; padding: 0; justify-content: center } .tabs i { min-width: 0; flex-basis: 0 } .tabs .state { order: 1; flex-basis: 100%; justify-content: flex-start; padding-left: 4px } .tabs .state .status { display: inline-flex } }
+
+/* Guía de uso */
+.guide > input { width: 100%; margin: 14px 0 }
+.guide > section { padding: 26px 0 8px; scroll-margin-top: 70px }
+.guide section h2 { font: 700 26px/1.2 var(--title) }
+.guide h2 { display: flex; align-items: center; gap: 10px; margin-bottom: 4px } .guide h2 svg { color: var(--link); flex: none }
+.guide details { border-bottom: 1px solid var(--line) } .guide details:first-of-type { margin-top: 12px; border-top: 1px solid var(--line) }
+.guide summary { padding: 11px 2px; font-weight: 600; cursor: pointer } .guide summary:hover { color: var(--link) }
+.guide details > :not(summary) { margin: 0 0 12px 18px } .guide .steps { padding-left: 20px; display: grid; gap: 5px }
+@media (min-width: 761px) { .guide-topics { display: none } }
+@media (max-width: 760px) { .masthead .help { display: none } }

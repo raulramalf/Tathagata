@@ -41,7 +41,7 @@ export function Home() {
   return (
     <main className="page"><div className="home">
       <section className="welcome"><h1>Tu biblioteca</h1>
-        <p>{pages.length ? <><Link to="/paginas">{pages.length} páginas</Link>, <Link to="/albumes">{albums.length} álbumes</Link> y <Link to="/mapa">{places.length} lugares</Link>.</> : 'Aquí reunirás tus páginas, ordenadas por temas, conexiones y lugares.'}</p>
+        <p>{pages.length ? <><Link to="/paginas">{pages.length} páginas</Link>, <Link to="/albumes">{albums.length} álbumes</Link> y <Link to="/mapa">{places.length} lugares</Link>.</> : 'Aquí reunirás tus páginas, ordenadas por temas, conexiones y lugares.'} {pages.length < 10 && <Link to="/guia">¿Primera vez? Lee la guía de uso</Link>}</p>
         {pages.length > 0 && <Progress done={pages.filter((p) => p.done).length} total={pages.length} to="/paginas?estado=pendiente" />}</section>
       <CopyReminder pages={pages.length} />
       <div className="start">

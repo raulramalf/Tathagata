@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { BookMarked, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
+import { BookMarked, CircleHelp, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
 import { albumTree, compare, useDebounced } from './hooks'
@@ -18,6 +18,7 @@ import { TrashView } from './views/Trash'
 import { Present } from './views/Present'
 import { Print } from './views/Print'
 import { Import } from './views/Import'
+import { Guide } from './views/Guide'
 const Nodes = lazy(() => import('./views/Nodes').then((m) => ({ default: m.Nodes })))
 const MapView = lazy(() => import('./views/MapView').then((m) => ({ default: m.MapView })))
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
@@ -89,7 +90,7 @@ function Search() {
 }
 
 const NAV = [['/', 'Portada', House], ['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe], ['/tiempo', 'Tiempo', History]] as const
-export const TOOLS = [['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
+export const TOOLS = [['/guia', 'Guía de uso', CircleHelp], ['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
 
 /** Páginas y álbumes fijados. */
 export function useFavorites() {
@@ -115,6 +116,7 @@ function Shell() {
         <Link to="/" className="brand" aria-label="Tathagata, portada"><img src="/icon.svg" alt="" /><span><b>Tathagata</b></span></Link>
         <Search />
         <button className="btn primary" onClick={create} aria-label="Crear página"><FilePlus /><span>Crear página</span></button>
+        <Link to="/guia" className="icon help" aria-label="Guía de uso" title="Guía de uso"><CircleHelp /></Link>
         <Link to="/ajustes" className="icon" aria-label="Ajustes y copias" title="Ajustes y copias"><Gear /></Link>
       </header>
       <div className="shell">
@@ -142,6 +144,7 @@ function Shell() {
           <Route path="/traer" element={<Import />} />
           <Route path="/presentar/:kind/:id" element={<Present />} />
           <Route path="/imprimir/:kind/:id" element={<Print />} />
+          <Route path="/guia" element={<Guide />} />
           <Route path="/ajustes" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Suspense></Guard>

@@ -42,6 +42,7 @@ Usa siempre la dirección principal del proyecto: las direcciones de vista previ
 | `src/lib/when.ts` | Lectura de fechas y épocas |
 | `src/lib/convert.ts`, `wikipedia.ts`, `importers.ts` | Contenido ajeno: HTML, Wikipedia, Word y Markdown |
 | `src/views/` | La portada, las secciones, las herramientas y los ajustes |
+| `src/views/Guide.tsx` | Guía de uso: actualízala al cambiar botones o funciones |
 | `src/Editor.tsx` | Editor de contenido |
 
 Principios del modelo:
