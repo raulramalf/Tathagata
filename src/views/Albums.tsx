@@ -1,14 +1,36 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, FolderPlus, Link2, MapPin, Network, Pencil, Plus, Trash2, Unlink } from 'lucide-react'
+import { Copy, GitCompare, ListTree, LayoutGrid, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, FolderPlus, Link2, MapPin, Network, Pencil, Plus, Trash2, Unlink } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ROOT, db, type Album, type Placement } from '../db'
-import { albumTree, locations, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
-import { createAlbum, createPage, deleteAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum } from '../lib/ops'
-import { Colors, Cover, Empty, Field, ImageInput, LiveText, Modal, Picker, Side } from '../ui'
+import { ROOT, db, type Album, type Page, type Placement } from '../db'
+import { albumTree, compare, locations, useImage, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
+import { createAlbum, createPage, deleteAlbum, dropPlacement, duplicateAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum } from '../lib/ops'
+import { OrgChart } from '../Chart'
+import { AlbumSelect, Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, fail } from '../ui'
 import { PageCard } from './Pages'
 
 const STEP = 24
+
+/** Álbum como librillo: lomo de su color y tapa en un tono suave. */
+function Book({ album, to, info }: { album: Album; to: string; info: string }) {
+  const cover = useImage(album.coverId)
+  return <Link className="book" draggable={false} style={{ '--c': album.color } as React.CSSProperties} to={to}>{cover && <img src={cover} alt="" draggable={false} />}<h3>{album.title || 'Sin título'}</h3><p>{info}</p></Link>
+}
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+interface Box { id: string; text: string; color: string; to?: string; leaf?: boolean; children: Box[] }
+/** Esquema de un álbum con sus subálbumes y sus primeras páginas. */
+function outline(parent: string, path: string[], albums: Map<string, Album>, pages: Map<string, Page>, placements: Placement[]): Box[] {
+  const kids = placements.filter((p) => p.parentId === parent).sort((a, b) => a.order - b.order)
+  const subs = kids.filter((k) => k.kind === 'album' && albums.has(k.refId) && !path.includes(k.refId)).map((k): Box => {
+    const a = albums.get(k.refId)!, next = [...path, a.id]
+    return { id: k.id, text: a.title || 'Sin título', color: a.color, to: `/albumes/${next.join('/')}`, children: outline(a.id, next, albums, pages, placements) }
+  })
+  const own = kids.filter((k) => k.kind === 'page' && pages.has(k.refId)), color = albums.get(parent)?.color ?? 'var(--edge)'
+  const some = own.slice(0, own.length > 6 ? 5 : 6).map((k): Box => ({ id: k.id, text: pages.get(k.refId)!.title || 'Sin título', color, leaf: true, to: `/paginas/${k.refId}`, children: [] }))
+  if (own.length > 6) some.push({ id: `${parent}+`, text: `${own.length - 5} páginas más`, color, leaf: true, to: `/albumes/${path.join('/')}`, children: [] })
+  return [...subs, ...some]
+}
 
 function Tree({ parent, path, albums, placements, active }: { parent: string; path: string[]; albums: Map<string, Album>; placements: Placement[]; active: string[] }) {
   const kids = placements.filter((p) => p.parentId === parent && p.kind === 'album' && albums.has(p.refId) && !path.includes(p.refId)).sort((a, b) => a.order - b.order)
@@ -41,6 +63,8 @@ export function Albums() {
   const refs = useLiveQuery(() => db.placeRefs.where('[kind+refId]').equals(['album', id]).toArray(), [id]) ?? []
   const [modal, setModal] = useState<'editar' | 'incluir' | null>(useSearchParams()[0].has('editar') ? 'editar' : null)
   const [sorting, setSorting] = useState(false)
+  const [scheme, setScheme] = useState(false)
+  const [drag, setDrag] = useState({ id: '', over: '' })
   const [shown, setShown] = useState({ id, count: STEP })
   const count = shown.id === id ? shown.count : STEP
   if (!albumList || !pages || !placements) return null
@@ -55,13 +79,26 @@ export function Albums() {
   const others = album ? locations('album', id, albumTree(albumList, placements), placements).filter((l) => l.path.join() !== path.slice(0, -1).join()) : []
 
   const newAlbum = async () => { const a = await createAlbum({}, id); nav(to([...path, a])); setModal('editar') }
+  // En «Organizar», cada elemento se arrastra sobre otro de su misma lista. Las flechas sirven en pantallas táctiles.
+  const movable = (k: Placement) => (sorting ? {
+    className: `card-box${drag.over === k.id && drag.id !== k.id ? ' over-drop' : ''}${drag.id === k.id ? ' moving' : ''}`, draggable: true,
+    onDragStart: (e: React.DragEvent) => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', k.id); setDrag({ id: k.id, over: '' }) },
+    onDragOver: (e: React.DragEvent) => { if (drag.id.split('|')[1] !== k.kind) return; e.preventDefault(); if (drag.over !== k.id) setDrag({ ...drag, over: k.id }) },
+    onDrop: (e: React.DragEvent) => { e.preventDefault(); if (drag.id) dropPlacement(drag.id, k.id).catch(fail) },
+    onDragEnd: () => setDrag({ id: '', over: '' }),
+  } : { className: 'card-box' })
+  const duplicate = async (a: string) => { try { return await duplicateAlbum(a, id) } catch (e) { fail(e) } }
   const tools = (k: Placement, list: Placement[], name: string) => sorting && (
     <div className="card-tools">
       <button className="icon" aria-label={`Subir ${name}`} title="Mover antes" disabled={list[0] === k} onClick={() => movePlacement(k, -1)}><ArrowUp /></button>
       <button className="icon" aria-label={`Bajar ${name}`} title="Mover después" disabled={list.at(-1) === k} onClick={() => movePlacement(k, 1)}><ArrowDown /></button>
+      {k.kind === 'album' && <button className="icon" aria-label={`Duplicar ${name}`} title="Duplicar" onClick={() => duplicate(k.refId)}><Copy /></button>}
       {id !== ROOT && <button className="icon" aria-label={`Quitar ${name} de este álbum`} title="Quitar de este álbum (no se elimina)" onClick={() => unplace(id, k.kind, k.refId)}><Unlink /></button>}
     </div>
   )
+  const view = kids.length > 0 && <button className="btn ghost" onClick={() => setScheme(!scheme)}>{scheme ? <><LayoutGrid />Ver como librillos</> : <><ListTree />Ver como esquema</>}</button>
+  const organize = kids.length > 0 && !scheme && <button className="btn ghost" aria-pressed={sorting} onClick={() => setSorting(!sorting)}><ArrowUpDown />{sorting ? 'Terminar de organizar' : 'Organizar'}</button>
+  const boxes = scheme ? outline(id, path, albums, pageMap, placements) : []
   return (
     <main className="page">
       <Side><nav className="tree-nav" aria-label="Jerarquía de álbumes"><h2>Álbumes</h2>
@@ -77,27 +114,34 @@ export function Albums() {
                 {album && <button className="btn primary" onClick={async () => nav(`/paginas/${await createPage({}, id)}?editar`)}><Plus />Nueva página</button>}
                 <button className={album ? 'btn' : 'btn primary'} onClick={newAlbum}><FolderPlus />{album ? 'Nuevo subálbum' : 'Nuevo álbum'}</button>
                 {album && <button className="btn" onClick={() => setModal('incluir')}><Link2 />Incluir existente</button>}
+                {!album && albumList.length > 1 && <Link className="btn" to="/comparar"><GitCompare />Comparar</Link>}
               </div>
             </header>
+            {!album && kids.length > 0 && <div className="row meta">{view}{organize}</div>}
             {album && <>
               {album.description && <p className="lead">{album.description}</p>}
               <div className="row meta">
                 <span className="muted">{pagesInAlbum(id, placements).size} páginas en total</span>
                 <button className="btn ghost" onClick={() => setModal('editar')}><Pencil />Editar álbum</button>
-                {kids.length > 0 && <button className="btn ghost" aria-pressed={sorting} onClick={() => setSorting(!sorting)}><ArrowUpDown />{sorting ? 'Terminar de organizar' : 'Organizar'}</button>}
+                <button className="btn ghost" onClick={async () => { const copy = await duplicateAlbum(id, path.at(-2) ?? ROOT); nav(`${to([...path.slice(0, -1), copy])}?editar`); setModal('editar') }}><Copy />Duplicar</button>
+                {view}{organize}
+                <Link className="btn ghost" to={`/comparar?a=${id}`}><GitCompare />Comparar</Link>
                 <Link className="btn ghost" to={`/nodos?album=${id}`}><Network />Ver en nodos</Link>
                 {places.filter((p) => refs.some((r) => r.placeId === p.id)).map((p) => <Link key={p.id} className="btn ghost" to={`/mapa?lugar=${p.id}`}><MapPin color={p.color} />{p.name}</Link>)}
               </div>
               {others.length > 0 && <p className="muted">También está en: {others.map((o, i) => <span key={i}>{i > 0 && ', '}<Link to={to([...o.path, id])}>{o.label}</Link></span>)}</p>}
             </>}
-            {subs.length > 0 && <>{album && <h2 className="sec">Subálbumes</h2>}<div className="cards albums">{subs.map((k) => {
+            {sorting && !scheme && <p className="hint">Arrastra cada elemento al lugar que prefieras, o usa las flechas.</p>}
+            {scheme && <div className="org-scroll"><OrgChart nodes={album ? [{ id, text: album.title || 'Sin título', color: album.color, children: boxes }] : boxes}
+              box={(b: Box) => { const x = { className: b.leaf ? 'org-box leaf' : 'org-box', style: { '--c': b.color } as React.CSSProperties }; return b.to ? <Link {...x} to={b.to}>{b.text}</Link> : <div {...x}>{b.text}</div> }} /></div>}
+            {!scheme && subs.length > 0 && <>{album && <h2 className="sec">Subálbumes</h2>}<div className="cards albums">{subs.map((k) => {
               const a = albums.get(k.refId)!
-              return <div className="card-box" key={k.id}><Link className="card album" to={to([...path, a.id])}><Cover album imageId={a.coverId} color={a.color} />
-                <div><h3>{a.title || 'Sin título'}</h3><p>{pagesInAlbum(a.id, placements).size} páginas</p></div></Link>{tools(k, subs, a.title)}</div>
+              const inner = placements.filter((p) => p.parentId === a.id && p.kind === 'album').length
+              return <div key={k.id} {...movable(k)}><Book album={a} to={to([...path, a.id])} info={`${inner ? `${plural(inner, 'álbum', 'álbumes')}, ` : ''}${plural(pagesInAlbum(a.id, placements).size, 'página', 'páginas')}`} />{tools(k, subs, a.title)}</div>
             })}</div></>}
-            {items.length > 0 && <><h2 className="sec">Páginas en este álbum</h2><div className="cards rows">{items.slice(0, count).map((k) =>
-              <div className="card-box" key={k.id}><PageCard page={pageMap.get(k.refId)!} />{tools(k, items, pageMap.get(k.refId)!.title)}</div>)}</div></>}
-            {items.length > count && <button className="btn more" onClick={() => setShown({ id, count: count + STEP })}>Mostrar más ({items.length - count})</button>}
+            {!scheme && items.length > 0 && <><h2 className="sec">Páginas en este álbum</h2><div className="cards rows">{items.slice(0, count).map((k) =>
+              <div key={k.id} {...movable(k)}><PageCard page={pageMap.get(k.refId)!} />{tools(k, items, pageMap.get(k.refId)!.title)}</div>)}</div></>}
+            {!scheme && items.length > count && <button className="btn more" onClick={() => setShown({ id, count: count + STEP })}>Mostrar más ({items.length - count})</button>}
             {!subs.length && !items.length && <Empty title={album ? 'Este álbum está vacío' : 'Aún no hay álbumes'}>
               <p>{album ? 'Crea una página aquí o incluye una que ya exista: seguirá siendo la misma en todos sus álbumes.' : 'Un álbum reúne páginas y otros álbumes sin duplicarlos.'}</p></Empty>}
           </>
@@ -118,6 +162,37 @@ export function Albums() {
           </div>
         </Modal>
       )}
+    </main>
+  )
+}
+
+/** Qué comparten dos álbumes, contando sus subálbumes, y qué tiene cada uno por separado. */
+export function Compare() {
+  const [params, setParams] = useSearchParams()
+  const albums = useAlbums(), pages = usePages(), placements = usePlacements()
+  if (!albums || !pages || !placements) return null
+  const a = albums.find((x) => x.id === params.get('a')), b = albums.find((x) => x.id === params.get('b'))
+  const set = (k: 'a' | 'b', v: string) => { const n = new URLSearchParams(params); if (v) n.set(k, v); else n.delete(k); setParams(n, { replace: true }) }
+  const inA = pagesInAlbum(a?.id ?? '', placements), inB = pagesInAlbum(b?.id ?? '', placements)
+  const sorted = [...pages].sort((x, y) => compare(x.title, y.title)), name = (x: Album) => x.title || 'Sin título'
+  const part = (title: string, color: string, test: (id: string) => boolean) => {
+    const list = sorted.filter((p) => test(p.id))
+    return <section style={{ '--c': color } as React.CSSProperties}><h2>{title}</h2><p className="muted">{plural(list.length, 'página', 'páginas')}</p>
+      <ul className="list">{list.map((p) => <li key={p.id}><Link to={`/paginas/${p.id}`}>{p.title || 'Sin título'}</Link></li>)}</ul></section>
+  }
+  return (
+    <main className="page">
+      <nav className="crumbs"><Link to="/albumes">Álbumes</Link></nav>
+      <header className="head"><h1>Comparar álbumes</h1>{a && b && a !== b && <Link className="btn" to={`/nodos?albumes=${a.id},${b.id}`}><Network />Ver los dos en nodos</Link>}</header>
+      <div className="pickers">
+        <Field label="Primer álbum"><AlbumSelect value={a?.id ?? ''} empty="Elige un álbum" onChange={(v) => set('a', v)} /></Field>
+        <Field label="Segundo álbum"><AlbumSelect value={b?.id ?? ''} empty="Elige un álbum" onChange={(v) => set('b', v)} /></Field>
+      </div>
+      {a && b && a !== b ? <div className="versus">
+        {part(`Solo en ${name(a)}`, a.color, (i) => inA.has(i) && !inB.has(i))}
+        {part('En los dos', '#7c88a6', (i) => inA.has(i) && inB.has(i))}
+        {part(`Solo en ${name(b)}`, b.color, (i) => inB.has(i) && !inA.has(i))}
+      </div> : <Empty title="Elige dos álbumes distintos"><p>Verás qué páginas comparten y cuáles tiene solo cada uno.</p></Empty>}
     </main>
   )
 }

@@ -9,7 +9,7 @@ import { normalize } from './lib/text'
 import { Home } from './views/Home'
 import { Pages } from './views/Pages'
 import { PageView } from './views/PageView'
-import { Albums } from './views/Albums'
+import { Albums, Compare } from './views/Albums'
 const Nodes = lazy(() => import('./views/Nodes').then((m) => ({ default: m.Nodes })))
 const MapView = lazy(() => import('./views/MapView').then((m) => ({ default: m.MapView })))
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
@@ -111,6 +111,7 @@ function Shell() {
           <Route path="/paginas" element={<Pages />} />
           <Route path="/paginas/:id" element={<PageView />} />
           <Route path="/albumes/*" element={<Albums />} />
+          <Route path="/comparar" element={<Compare />} />
           <Route path="/nodos" element={<Nodes />} />
           <Route path="/mapa" element={<MapView />} />
           <Route path="/ajustes" element={<Settings />} />

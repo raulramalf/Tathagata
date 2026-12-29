@@ -14,6 +14,14 @@ export function walk(node: JSONContent | undefined, fn: (n: JSONContent) => void
   node.content?.forEach((c) => walk(c, fn))
 }
 
+/** Caja de una jerarquía insertada en el texto. */
+export interface Branch { id: string; text: string; children: Branch[] }
+const branches = (b: Branch | null | undefined, fn: (b: Branch, depth: number) => void, depth = 0) => {
+  if (!b) return
+  fn(b, depth)
+  b.children.forEach((c) => branches(c, fn, depth + 1))
+}
+
 const BLOCKS = new Set(['paragraph', 'heading', 'tableCell', 'tableHeader', 'codeBlock', 'listItem', 'hardBreak'])
 
 export function plainText(doc: JSONContent | undefined): string {
@@ -21,6 +29,7 @@ export function plainText(doc: JSONContent | undefined): string {
   walk(doc, (n) => {
     if (n.type && BLOCKS.has(n.type)) out += ' '
     if (n.text) out += n.text
+    if (n.type === 'hierarchy') branches(n.attrs?.tree, (b) => { out += ` ${b.text}` })
   })
   return out.replace(/\s+/g, ' ').trim()
 }
@@ -70,6 +79,7 @@ export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | 
       case 'codeBlock': return `\`\`\`\n${(n.content ?? []).map((c) => c.text).join('')}\n\`\`\``
       case 'horizontalRule': return '---'
       case 'storedImage': return inline([n])
+      case 'hierarchy': { const out: string[] = []; branches(n.attrs?.tree, (b, d) => out.push(`${'  '.repeat(d)}- ${b.text}`)); return out.join('\n') }
       case 'bulletList': return (n.content ?? []).map((li) => `- ${indent((li.content ?? []).map(block).join('\n'), '  ')}`).join('\n')
       case 'orderedList': return (n.content ?? []).map((li, i) => `${i + 1}. ${indent((li.content ?? []).map(block).join('\n'), '   ')}`).join('\n')
       case 'table': {

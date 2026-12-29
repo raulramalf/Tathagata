@@ -39,7 +39,9 @@ function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
     await deletePage(page.id)
     nav('/paginas')
   }
-  const facts = page.fields.length > 0 && <dl className="facts">{page.fields.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
+  const list = page.fields.length > 0 && <dl className="facts">{page.fields.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
+  const notes = page.notes?.trim() && <div className="notes">{page.notes.trim().split(/\n\s*\n/).map((x, i) => <p key={i}>{x}</p>)}</div>
+  const facts = (list || notes) && <>{list}{notes}</>
   const sideCover = t.cover === 'lateral' && cover, sideFacts = t.fields === 'lateral' && facts
   const headings = headingsOf(doc)
   const goTo = (i: number) => article.current?.querySelectorAll('.prose > :is(h1, h2, h3)')[i]?.scrollIntoView({ behavior: 'smooth' })
@@ -61,7 +63,7 @@ function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
           <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
         </> : null}
         {cover && t.cover === 'banda' && <img className="banner" src={cover} alt="" />}
-        {!editing && (sideCover || sideFacts) && <aside className="infobox"><h2>{page.title || 'Sin título'}</h2>{sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
+        {!editing && (sideCover || sideFacts) && <aside className={t.aside === 'limpia' ? 'infobox clean' : 'infobox'}>{t.aside !== 'limpia' && <h2>{page.title || 'Sin título'}</h2>}{sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
         {!editing && t.fields === 'arriba' && facts}
         {!editing && toc && <details className="toc-inline"><summary>Contenido</summary>{toc}</details>}
         {!editing && !page.excerpt && !usedImages(doc).length && <p className="hint">Esta página todavía no tiene texto. <button className="link" onClick={() => edit(true)}>Empezar a escribir</button></p>}
@@ -132,14 +134,13 @@ function LinkPreview({ children }: { children: React.ReactNode }) {
       const page = await db.pages.get(a.dataset.pageId!)
       if (!page || !a.isConnected) return
       const r = a.getBoundingClientRect(), up = r.bottom > innerHeight - 260
-      setCard({ page, up, x: Math.max(8, Math.min(r.left, innerWidth - 336)), y: up ? innerHeight - r.top + 6 : r.bottom + 6 })
+      setCard({ page, up, x: Math.max(8, Math.min(r.left, innerWidth - 356)), y: up ? innerHeight - r.top + 6 : r.bottom + 6 })
     }, 300)
   }
   return (
     <div onMouseOver={over} onMouseLeave={() => { clearTimeout(timer.current); setCard(null) }} onClick={() => { clearTimeout(timer.current); setCard(null) }}>
       {children}
-      {card && <div className="preview" style={{ left: card.x, [card.up ? 'bottom' : 'top']: card.y }}>{cover && <img src={cover} alt="" />}
-        <strong>{card.page.title || 'Sin título'}</strong><p>{card.page.excerpt || card.page.subtitle || 'Esta página todavía no tiene texto.'}</p></div>}
+      {card && <div className="preview" style={{ left: card.x, [card.up ? 'bottom' : 'top']: card.y }}><div><strong>{card.page.title || 'Sin título'}</strong><p>{card.page.subtitle || card.page.excerpt || 'Esta página todavía no tiene texto.'}</p></div>{cover && <img src={cover} alt="" />}</div>}
     </div>
   )
 }
@@ -156,8 +157,8 @@ function Appearance({ page, templates, up }: { page: Page; templates: Template[]
       <h2>Presentación</h2>
       <Field label="Plantilla"><select value={page.templateId} onChange={(e) => up({ templateId: e.target.value })}>{templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
       <div className="row">
-        <button className="btn" onClick={() => setDraft({ ...(current ?? templates[0]), id: uid(), name: '', builtin: undefined })}><Plus />Crear plantilla</button>
-        {current && !current.builtin && <button className="btn" onClick={() => setDraft(current)}>Modificar</button>}
+        <button className="btn" onClick={() => setDraft({ aside: 'caja', ...(current ?? templates[0]), id: uid(), name: '', builtin: undefined })}><Plus />Crear plantilla</button>
+        {current && !current.builtin && <button className="btn" onClick={() => setDraft({ aside: 'caja', ...current })}>Modificar</button>}
       </div>
       <span className="label">Imagen principal</span><ImageInput value={page.coverId} onChange={(coverId) => up({ coverId })} />
       <span className="label">Color</span><Colors value={page.color} onChange={(color) => up({ color })} />
@@ -167,9 +168,10 @@ function Appearance({ page, templates, up }: { page: Page; templates: Template[]
             <Field label="Nombre"><input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
             {S('cover', 'Imagen principal', [['banda', 'Banda superior'], ['lateral', 'En el lateral'], ['ninguna', 'No mostrar']])}
             {S('columns', 'Columnas de texto', [[1, 'Una'], [2, 'Dos'], [3, 'Tres']])}
-            {S('font', 'Letra', [['serif', 'Clásica'], ['sans', 'Moderna']])}
+            {S('font', 'Letra', [['serif', 'Clásica'], ['elegante', 'Elegante'], ['sans', 'Moderna']])}
             {S('width', 'Anchura', [['estrecha', 'Estrecha'], ['media', 'Media'], ['ancha', 'Ancha']])}
             {S('fields', 'Datos', [['arriba', 'Sobre el texto'], ['lateral', 'En el lateral'], ['oculta', 'No mostrar']])}
+            {S('aside', 'Lateral', [['caja', 'En un recuadro'], ['limpia', 'Sin recuadro']])}
             <div className="row"><button className="btn primary">Guardar plantilla</button>
               {current?.id === draft.id && <button type="button" className="btn ghost danger" onClick={async () => { await db.templates.delete(draft.id); up({ templateId: 'enciclopedia' }); setDraft(null) }}>Eliminar</button>}</div>
           </form>
@@ -191,6 +193,7 @@ function Facts({ page, up }: { page: Page; up: (c: Partial<Page>) => unknown }) 
         </div>
       ))}
       <button className="btn" onClick={() => up({ fields: [...page.fields, { name: '', value: '' }] })}><Plus />Añadir dato</button>
+      <Field label="Notas al margen (una línea en blanco las separa)"><LiveText area value={page.notes ?? ''} onSave={(notes) => up({ notes })} aria-label="Notas al margen" /></Field>
     </section>
   )
 }

@@ -16,7 +16,7 @@ export const linkId = (from: string, to: string) => `${from}>${to}`
 export async function createPage(init: Partial<Page> = {}, albumId?: string, doc: JSONContent = EMPTY_DOC) {
   const now = Date.now()
   const page: Page = {
-    id: uid(), title: '', subtitle: '', tagIds: [], color: pick(), templateId: 'enciclopedia',
+    id: uid(), title: '', subtitle: '', tagIds: [], color: pick(), templateId: 'lamina',
     fields: [], excerpt: '', createdAt: now, updatedAt: now, ...init,
   }
   await db.transaction('rw', [db.pages, db.contents, db.links, db.placements], async () => {
@@ -118,6 +118,38 @@ async function rescue(albumId: string) {
   if (!(await db.placements.where('[kind+refId]').equals(['album', albumId]).count())) await place(ROOT, 'album', albumId)
 }
 
+/** Identificador de un álbum dibujado como nodo. */
+export const albumNode = (id: string) => `a:${id}`
+
+/** Copia el álbum y sus subálbumes. Las páginas no se copian: ambos apuntan a las mismas. */
+export async function duplicateAlbum(id: string, parentId = ROOT) {
+  return db.transaction('rw', db.albums, db.placements, async () => {
+    const all = await db.placements.toArray(), now = Date.now()
+    const source = (await db.albums.bulkGet([...descendantAlbums(id, all)])).filter((a) => !!a)
+    const copy = new Map(source.map((a) => [a.id, uid()]))
+    await db.albums.bulkAdd(source.map((a) => ({ ...a, id: copy.get(a.id)!, title: a.id === id ? `${a.title || 'Sin título'} (copia)` : a.title, createdAt: now, updatedAt: now })))
+    await db.placements.bulkAdd(all.filter((p) => copy.has(p.parentId) && (p.kind === 'page' || copy.has(p.refId))).map((p) => {
+      const parent = copy.get(p.parentId)!, refId = p.kind === 'album' ? copy.get(p.refId)! : p.refId
+      return { ...p, id: placementId(parent, p.kind, refId), parentId: parent, refId }
+    }))
+    await place(parentId, 'album', copy.get(id)!)
+    return copy.get(id)!
+  })
+}
+
+/** Coloca un elemento en el lugar de otro de la misma lista. */
+export async function dropPlacement(id: string, onto: string) {
+  await db.transaction('rw', db.placements, async () => {
+    const [a, b] = await db.placements.bulkGet([id, onto])
+    if (!a || !b || a.id === b.id || a.parentId !== b.parentId || a.kind !== b.kind) return
+    const list = (await db.placements.where('parentId').equals(a.parentId).toArray()).filter((x) => x.kind === a.kind).sort((x, y) => x.order - y.order)
+    const to = list.findIndex((x) => x.id === onto)
+    list.splice(list.findIndex((x) => x.id === id), 1)
+    list.splice(to, 0, a)
+    await db.placements.bulkPut(list.map((x, order) => ({ ...x, order: order + 1 })))
+  })
+}
+
 export async function movePlacement(p: Placement, delta: -1 | 1) {
   await db.transaction('rw', db.placements, async () => {
     const list = (await db.placements.where('parentId').equals(p.parentId).toArray())
@@ -132,7 +164,8 @@ export async function movePlacement(p: Placement, delta: -1 | 1) {
 
 /** Elimina el álbum, no lo que contiene. */
 export async function deleteAlbum(id: string) {
-  await db.transaction('rw', db.albums, db.placements, db.placeRefs, async () => {
+  await db.transaction('rw', db.albums, db.placements, db.placeRefs, db.positions, async () => {
+    await db.positions.delete(albumNode(id))
     const children = await db.placements.where('parentId').equals(id).toArray()
     await db.albums.delete(id)
     await db.placements.where('parentId').equals(id).delete()
@@ -213,7 +246,7 @@ export async function searchPages(query: string, limit = Infinity): Promise<stri
   const heads = new Map<string, { title: string; rest: string }>()
   await db.pages.each((p) => heads.set(p.id, {
     title: normalize(p.title),
-    rest: normalize([p.subtitle, ...p.fields.flatMap((f) => [f.name, f.value])].join(' ')) + ' ' + p.tagIds.map((t) => tags.get(t)).join(' '),
+    rest: normalize([p.subtitle, p.notes ?? '', ...p.fields.flatMap((f) => [f.name, f.value])].join(' ')) + ' ' + p.tagIds.map((t) => tags.get(t)).join(' '),
   }))
   const hits: { id: string; score: number }[] = []
   await db.contents.each((c) => {

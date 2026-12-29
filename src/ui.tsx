@@ -142,11 +142,11 @@ export function AlbumSelect({ value, onChange, empty = 'Todos los álbumes' }: {
   )
 }
 
-export function FilterFields({ value, onChange }: { value: Filter; onChange: (f: Filter) => void }) {
+export function FilterFields({ value, onChange, tagsOnly }: { value: Filter; onChange: (f: Filter) => void; tagsOnly?: boolean }) {
   const tags = useTags() ?? []
   return (
     <>
-      <AlbumSelect value={value.albumId} onChange={(albumId) => onChange({ ...value, albumId })} />
+      {!tagsOnly && <AlbumSelect value={value.albumId} onChange={(albumId) => onChange({ ...value, albumId })} />}
       <select value="" aria-label="Filtrar por etiqueta" onChange={(e) => e.target.value && onChange({ ...value, tagIds: [...value.tagIds, e.target.value] })}>
         <option value="">{value.tagIds.length ? 'Otra etiqueta' : 'Todas las etiquetas'}</option>
         {tags.filter((t) => !value.tagIds.includes(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}

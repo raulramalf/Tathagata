@@ -37,9 +37,13 @@ export function drawGrid(g: CanvasRenderingContext2D, w: number, h: number, cam:
   for (let x = ox; x < w; x += step) for (let y = oy; y < h; y += step) g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5)
 }
 
-export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { title: string; color: string; image?: HTMLImageElement; k: number; active: boolean; theme: Theme }) {
+export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { title: string; color: string; book?: boolean; image?: HTMLImageElement; k: number; active: boolean; theme: Theme }) {
   const { x, y, r } = n, { color, k, theme } = o, alpha = g.globalAlpha
-  const circle = (radius: number, dy = 0) => { g.beginPath(); g.arc(x, y + dy, radius, 0, 7) }
+  // Las páginas son discos; los álbumes, librillos.
+  const circle = (radius: number, dy = 0) => {
+    g.beginPath()
+    if (o.book) { const d = radius - r, w = r * 0.8 + d, h = r * 0.98 + d; g.roundRect(x - w, y - h + dy, w * 2, h * 2, r * 0.2 + Math.max(0, d)) } else g.arc(x, y + dy, radius, 0, 7)
+  }
   const simple = r * k < 8 // de lejos basta un punto limpio
   if (o.active) { circle(r + 9); g.globalAlpha = alpha * 0.18; g.fillStyle = color; g.fill(); g.globalAlpha = alpha }
   if (!simple) { circle(r + 2.5, 2.5); g.globalAlpha = alpha * 0.12; g.fillStyle = '#0a0d1c'; g.fill(); g.globalAlpha = alpha }
@@ -50,6 +54,7 @@ export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { title: strin
   const light = g.createLinearGradient(x, y - r, x, y + r)
   light.addColorStop(0, shade(color, 0.14)); light.addColorStop(1, shade(color, -0.1))
   g.fillStyle = light; g.fill()
+  if (o.book) { g.save(); g.clip(); g.fillStyle = shade(color, -0.3); g.fillRect(x - r * 0.8, y - r, r * 0.27, r * 2); g.restore() }
   const img = o.image
   if (img?.complete && img.naturalWidth) {
     const s = Math.min(img.naturalWidth, img.naturalHeight)
@@ -57,9 +62,9 @@ export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { title: strin
     g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, x - r, y - r, r * 2, r * 2)
     g.restore()
   } else {
-    g.fillStyle = '#fff'; g.font = `700 ${r * 1.08}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'
+    g.fillStyle = '#fff'; g.font = `700 ${r * (o.book ? 0.98 : 1.08)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'
     const m = g.measureText(initial(o.title)) // centrado óptico según la letra
-    g.fillText(initial(o.title), x, y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2)
+    g.fillText(initial(o.title), o.book ? x + r * 0.13 : x, y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2)
   }
   if (o.active) { circle(r + 4.5); g.strokeStyle = color; g.lineWidth = 2; g.stroke() }
 }

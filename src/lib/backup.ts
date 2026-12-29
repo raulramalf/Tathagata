@@ -39,7 +39,7 @@ export async function exportLibrary(): Promise<Blob> {
   const imgPath = (id: string) => `../${meta.find((m) => m.id === id)?.file ?? 'imagenes/desconocida'}`
   for (const p of tables.pages) {
     const head = [`# ${p.title || 'Sin título'}`, p.subtitle && `*${p.subtitle}*`, p.coverId && `![](${imgPath(p.coverId)})`,
-      p.fields.map((f: { name: string; value: string }) => `- **${f.name}:** ${f.value}`).join('\n')].filter(Boolean).join('\n\n')
+      p.fields.map((f: { name: string; value: string }) => `- **${f.name}:** ${f.value}`).join('\n'), p.notes].filter(Boolean).join('\n\n')
     const doc = docs.get(p.id)
     files[`paginas/${paths.get(p.id)}`] = strToU8(`${head}\n\n${doc ? toMarkdown(doc, (id) => paths.get(id), imgPath) : ''}\n`)
   }

@@ -14,6 +14,8 @@ export interface Page {
   coverId?: string
   templateId: string
   fields: { name: string; value: string }[]
+  /** Texto libre que acompaña a la imagen en el lateral. */
+  notes?: string
   excerpt: string
   createdAt: number
   updatedAt: number
@@ -76,9 +78,11 @@ export interface Template {
   builtin?: boolean
   cover: 'ninguna' | 'banda' | 'lateral'
   columns: 1 | 2 | 3
-  font: 'serif' | 'sans'
+  font: 'serif' | 'sans' | 'elegante'
   width: 'estrecha' | 'media' | 'ancha'
   fields: 'arriba' | 'lateral' | 'oculta'
+  /** Aspecto del lateral: recuadro con fondo o imagen y notas sueltas. */
+  aside?: 'caja' | 'limpia'
 }
 export interface SavedView {
   id: string
@@ -141,6 +145,7 @@ const tpl = (id: string, name: string, o: Partial<Template>): Template => ({
   id, name, builtin: true, cover: 'banda', columns: 1, font: 'serif', width: 'media', fields: 'arriba', ...o,
 })
 export const TEMPLATES: Template[] = [
+  tpl('lamina', 'Lámina', { cover: 'lateral', fields: 'lateral', width: 'ancha', font: 'elegante', aside: 'limpia' }),
   tpl('enciclopedia', 'Enciclopedia', { cover: 'lateral', fields: 'lateral', width: 'ancha', font: 'sans' }),
   tpl('ficha', 'Ficha sencilla', { cover: 'ninguna', font: 'sans' }),
   tpl('portada', 'Portada con imagen', {}),

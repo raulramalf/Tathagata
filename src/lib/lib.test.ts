@@ -10,7 +10,7 @@ import world from 'world-atlas/countries-50m.json'
 import cities from '../geo/cities.json'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from './geo'
 import * as ops from './ops'
-import { toMarkdown } from './text'
+import { plainText, toMarkdown } from './text'
 
 const link = (id: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Véase Órbita', marks: [{ type: 'pageLink', attrs: { pageId: id } }] }] }] })
 beforeEach(async () => { for (const t of db.tables) if (t.name !== 'relationTypes') await t.clear() })
@@ -51,6 +51,28 @@ describe('páginas y álbumes', () => {
 })
 
 describe('enlaces, búsqueda y borrado', () => {
+  it('coloca un elemento arrastrado en el lugar de otro', async () => {
+    const a = await ops.createAlbum({ title: 'A' })
+    for (const id of ['x', 'y', 'z']) { await ops.createPage({ id, title: id }); await ops.place(a, 'page', id) }
+    const order = async () => (await db.placements.where('parentId').equals(a).sortBy('order')).map((p) => p.refId).join('')
+    await ops.dropPlacement(`${a}|page|x`, `${a}|page|z`)
+    expect(await order()).toBe('yzx')
+    await ops.dropPlacement(`${a}|page|x`, `${a}|page|y`)
+    expect(await order()).toBe('xyz')
+  })
+
+  it('duplica un álbum y sus subálbumes sin duplicar páginas', async () => {
+    const a = await ops.createAlbum({ title: 'A', color: '#123456' }), b = await ops.createAlbum({ title: 'B' }, a), p = await ops.createPage({ title: 'Ra' }, b)
+    const before = await db.pages.count(), copy = await ops.duplicateAlbum(a)
+    expect(await db.pages.count()).toBe(before)
+    expect(await db.albums.get(copy)).toMatchObject({ title: 'A (copia)', color: '#123456' })
+    const all = await db.placements.toArray(), inner = [...ops.descendantAlbums(copy, all)].find((x) => x !== copy)!
+    expect(inner).not.toBe(b)
+    expect([...ops.pagesInAlbum(copy, all)]).toEqual([p])
+    await ops.unplace(inner, 'page', p) // reorganizar la copia no toca el original
+    expect([...ops.pagesInAlbum(a, await db.placements.toArray())]).toEqual([p])
+  })
+
   it('conserva la visibilidad de los enlaces al volver a guardar', async () => {
     const a = await ops.createPage({ title: 'A' }), b = await ops.createPage({ title: 'B' })
     await ops.saveContent(a, link(b))
@@ -122,6 +144,11 @@ describe('copias de seguridad', () => {
 })
 
 describe('geografía', () => {
+  it('una jerarquía se busca y se exporta como lista', () => {
+    const doc = { type: 'doc', content: [{ type: 'columns', content: [{ type: 'column', content: [{ type: 'hierarchy', attrs: { tree: { id: '1', text: 'Geb', children: [{ id: '2', text: 'Osiris', children: [] }] } } }] }] }] }
+    expect(plainText(doc)).toBe('Geb Osiris')
+    expect(toMarkdown(doc, () => undefined, (i) => i)).toBe('- Geb\n  - Osiris')
+  })
   it('acepta zonas dibujadas en cualquier sentido', () => {
     const r: [number, number][] = [[0, 0], [10, 0], [10, 10], [0, 10]]
     for (const x of [r, [...r].reverse()]) {
