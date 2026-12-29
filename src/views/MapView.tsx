@@ -15,7 +15,7 @@ import population from '../geo/population.json'
 import namesEs from '../geo/countries-es.json'
 import { COLORS, db, type Place, type Ring, type Scale } from '../db'
 import { NO_FILTER, compare, pageFilter, useAlbums, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
-import { descendantAlbums, deletePlace, linkPlace, savePlace, uid } from '../lib/ops'
+import { descendantAlbums, deletePlace, linkPlace, savePlace, stylePlace, uid, type ZoneLook } from '../lib/ops'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
 import { normalize } from '../lib/text'
@@ -61,6 +61,7 @@ function loadCountries(url: string) {
 const SCALES: Record<Scale, string> = { territorio: 'Territorio', localidad: 'Localidad', edificio: 'Edificio o lugar concreto' }
 /** Aumento (respecto al globo completo) a partir del cual se rotula cada escala. */
 const LABEL_AT: Record<Scale, number> = { territorio: 1, localidad: 2.5, edificio: 12 }
+const FILL_ALPHA = 0.32
 const blank = (): Draft => ({ id: uid(), name: '', description: '', color: COLORS[1], scale: 'territorio', countries: [], rings: [] })
 
 export function MapView() {
@@ -184,9 +185,13 @@ export function MapView() {
     const editing = draft && tool !== 'explorar' ? draft : null
     const byCountry = new Map<string, Country[]>()
     for (const x of list) byCountry.set(x.id, [...(byCountry.get(x.id) ?? []), x])
-    const paint = (p: Pick<Place, 'countries' | 'rings' | 'color'>, strong: boolean) => {
+    const paint = (p: Pick<Place, 'countries' | 'rings' | keyof ZoneLook>, strong: boolean) => {
       const shapes: any[] = [...p.countries.flatMap((id) => byCountry.get(id) ?? []).map((x) => x.geometry), ...p.rings.filter((r) => r.length > 2).map(ringToPolygon)]
-      for (const s of shapes) { fill(s, p.color, strong ? 0.5 : 0.32); line(p.color, strong ? 3 : 1.6) }
+      for (const s of shapes) {
+        // El lugar seleccionado se distingue por el grosor: su transparencia se ve tal como se ha elegido.
+        fill(s, p.fill ?? p.color, p.fillAlpha ?? FILL_ALPHA)
+        g.globalAlpha = p.lineAlpha ?? 1; line(p.color, strong ? 3.5 : 1.6); g.globalAlpha = 1
+      }
     }
     for (const p of visible) if (p.id !== editing?.id) paint(p, found.includes(p.id))
     if (editing) paint(editing, true)
@@ -508,6 +513,7 @@ export function MapView() {
             {tool === 'zona' && <button className="btn" disabled={!path.length && !draft?.rings.length} onClick={() => (path.length ? setPath(path.slice(0, -1)) : setDraft((x) => x && { ...x, rings: x.rings.slice(0, -1) }))}><Undo2 />{path.length ? 'Deshacer' : 'Quitar parte'}</button>}
             {tool !== 'punto' && !path.length && <button className="btn" onClick={() => setTool(tool === 'zona' ? 'paises' : 'zona')}>{tool === 'zona' ? <><Landmark />Añadir países</> : <><PenTool />Añadir trazado</>}</button>}
             <button className="btn primary" disabled={!hasShape} onClick={finish}>Continuar</button><button className="btn" onClick={cancel}>Cancelar</button>
+            {tool !== 'punto' && draft && <ZoneStyle key={draft.id} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} />}
           </>}
         </div>
         <div className="float zoom">
@@ -534,7 +540,8 @@ export function MapView() {
             <Field label="Nombre"><input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
             <Field label="Descripción (opcional)"><textarea rows={2} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
             {draft.point && <Field label="Escala: decide a qué distancia aparece su nombre"><select value={draft.scale} onChange={(e) => setDraft({ ...draft, scale: e.target.value as Scale })}>{Object.entries(SCALES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>}
-            <span className="label">Color</span><Colors value={draft.color} onChange={(color) => setDraft({ ...draft, color })} />
+            {draft.countries.length || draft.rings.length ? <ZoneStyle value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} />
+              : <><span className="label">Color</span><Colors value={draft.color} onChange={(color) => setDraft({ ...draft, color })} /></>}
             <div className="row"><button className="btn primary">Guardar lugar</button></div>
           </form>
         </Modal>
@@ -550,6 +557,28 @@ function centerOf(p: Place, countries?: Country[]): Pt | null {
   return pts.length === 1 ? pts[0] : pts.length ? (geoCentroid({ type: 'MultiPoint', coordinates: pts }) as Pt) : null
 }
 
+/** Color y transparencia del contorno y del relleno. Guarda su propio estado para que los controles respondan al instante. */
+function ZoneStyle({ value, onChange }: { value: ZoneLook; onChange: (look: Partial<ZoneLook>) => void }) {
+  const [v, setV] = useState<ZoneLook>({ color: value.color, fill: value.fill, lineAlpha: value.lineAlpha, fillAlpha: value.fillAlpha })
+  const put = (look: Partial<ZoneLook>) => { setV((o) => ({ ...o, ...look })); onChange(look) }
+  const row = (name: string, color: string, alpha: number, setColor: (c: string) => void, setAlpha: (a: number) => void) => {
+    const clear = Math.round((1 - alpha) * 100)
+    return (
+      <div className="zone-row"><b>{name}</b>
+        <input type="color" value={color} aria-label={`Color del ${name.toLowerCase()}`} title={`Color del ${name.toLowerCase()}`} onChange={(e) => setColor(e.target.value)} />
+        <label><span>Transparencia</span><input type="range" min={0} max={100} value={clear} aria-label={`Transparencia del ${name.toLowerCase()}`} onChange={(e) => setAlpha(1 - +e.target.value / 100)} /></label>
+        <output>{clear} %</output>
+      </div>
+    )
+  }
+  return (
+    <div className="zone-style" role="group" aria-label="Aspecto de la zona">
+      {row('Contorno', v.color, v.lineAlpha ?? 1, (color) => put({ color }), (lineAlpha) => put({ lineAlpha }))}
+      {row('Relleno', v.fill ?? v.color, v.fillAlpha ?? FILL_ALPHA, (fill) => put({ fill }), (fillAlpha) => put({ fillAlpha }))}
+    </div>
+  )
+}
+
 function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack }: {
   place: Place; refs: { id: string; kind: string; refId: string }[]; pages: { id: string; title: string; color: string }[]; albums: { id: string; title: string; color: string }[]
   onAdd: () => void; onForm: () => void; onShape: () => void; onBack: () => void
@@ -559,6 +588,7 @@ function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack 
     <div className="spot" style={{ '--accent': place.color } as React.CSSProperties}>
       <header className="head"><h2>{place.name}</h2><button className="icon" aria-label="Volver a la lista" onClick={onBack}><X /></button></header>
       {place.description && <p>{place.description}</p>}
+      {!!(place.countries.length || place.rings.length) && <ZoneStyle key={place.id} value={place} onChange={(look) => { void stylePlace(place.id, look) }} />}
       <ul className="list">{items.map(({ r, x }) => (
         <li key={r.id}><Link className="grow" to={r.kind === 'page' ? `/paginas/${x!.id}` : `/albumes/${x!.id}`}>{r.kind === 'page' ? <FileText color={x!.color} /> : <Folder color={x!.color} />}{x!.title || 'Sin título'}</Link>
           <button className="icon" aria-label={`Quitar ${x!.title}`} onClick={() => db.placeRefs.delete(r.id)}><X /></button></li>

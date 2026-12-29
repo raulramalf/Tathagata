@@ -205,6 +205,9 @@ export async function savePlace(p: Omit<Place, 'createdAt' | 'updatedAt'>) {
   await db.places.put({ ...p, createdAt: old?.createdAt ?? Date.now(), updatedAt: Date.now() })
 }
 
+export type ZoneLook = Pick<Place, 'color' | 'fill' | 'lineAlpha' | 'fillAlpha'>
+export const stylePlace = (id: string, look: Partial<ZoneLook>) => db.places.update(id, { ...look, updatedAt: Date.now() })
+
 export const linkPlace = (placeId: string, kind: Kind, refId: string) =>
   db.placeRefs.put({ id: placeRefId(placeId, kind, refId), placeId, kind, refId })
 

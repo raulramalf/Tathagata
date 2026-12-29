@@ -370,6 +370,9 @@ a.org-box { display: block } a.org-box:hover { background: var(--soft) } .org-bo
 .float.zoom { right: 14px; bottom: 18px; flex-direction: column; gap: 0; background: var(--raise); border-radius: 9px; border: 1px solid var(--line) }
 .seg { display: flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden }
 .seg button { border: 0; border-radius: 0 } .seg button + button { border-left: 1px solid var(--line) }
+.zone-style { display: grid; gap: 6px; font-size: 14px } .float .zone-style { background: var(--raise); border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; box-shadow: 0 2px 10px #0b0f2230; width: 330px; max-width: 100% }
+.zone-row { display: flex; align-items: center; gap: 8px } .zone-row b { width: 66px; font-weight: 600 } .zone-row input[type='color'] { flex: none } .zone-row label { flex: 1; min-width: 0; color: var(--dim); font-size: 12px; line-height: 1.2 } .zone-row label input { display: block; width: 100%; min-height: 20px; margin: 0; padding: 0 } .zone-row output { width: 44px; text-align: end; font-variant-numeric: tabular-nums } .zone-row output { white-space: nowrap }
+.spot .zone-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px } .spot .zone-row b { width: auto } .spot .zone-row label { grid-row: 2 } .spot .zone-row output { grid-area: 2 / 2; align-self: end }
 .note { background: var(--ink); color: var(--bg); padding: 8px 14px; border-radius: 9px }
 .over { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; padding: 16px } .over > * { pointer-events: auto }
 .float.bases { left: 14px; bottom: 18px } .bases .seg { background: var(--raise) } .bases .seg button { min-height: 38px } .bases .seg .on { background: var(--blue); color: #fff }

@@ -62,6 +62,10 @@ export interface Place {
   name: string
   description: string
   color: string
+  /** Aspecto de la zona. Sin `fill`, el relleno usa `color`; las opacidades van de 0 a 1. */
+  fill?: string
+  lineAlpha?: number
+  fillAlpha?: number
   scale: Scale
   /** Un lugar puede ser un punto, o una zona formada por países y/o trazados propios. */
   point?: [number, number]
