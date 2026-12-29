@@ -19,6 +19,8 @@ export interface Page {
   excerpt: string
   /** Fecha o época, para la línea del tiempo. */
   when?: When
+  /** Completada. Si falta, la página está pendiente. */
+  done?: boolean
   fav?: boolean
   createdAt: number
   updatedAt: number

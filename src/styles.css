@@ -525,3 +525,18 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact }
 }
 [hidden] { display: none !important }
+
+/* Páginas completadas y pendientes */
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--dim); white-space: nowrap }
+.status svg.lucide { width: 15px; height: 15px }
+.status.done { color: light-dark(#1b7551, #5fcf9f) }
+.state .status { font-size: 15px; gap: 7px } .state .status svg.lucide { width: 18px; height: 18px }
+.tabs .btn.ghost.state[aria-pressed=true] { border-color: transparent; background: none }
+.progress { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px }
+.progress strong { font-variant-numeric: tabular-nums }
+.progress progress { appearance: none; width: 120px; height: 7px; border: 0; border-radius: 2px; overflow: hidden; background: var(--line) }
+.progress progress::-webkit-progress-bar { background: var(--line) }
+.progress progress::-webkit-progress-value { background: light-dark(#1b7551, #5fcf9f) }
+.progress progress::-moz-progress-bar { background: light-dark(#1b7551, #5fcf9f) }
+.book p span { display: block }
+@media (max-width: 760px) { .tabs { flex-wrap: wrap; gap: 4px 0 } .tabs > .btn:not(.state), .tabs > .icon { width: 36px; min-width: 0; padding: 0; justify-content: center } .tabs i { min-width: 0; flex-basis: 0 } .tabs .state { order: 1; flex-basis: 100%; justify-content: flex-start; padding-left: 4px } .tabs .state .status { display: inline-flex } }

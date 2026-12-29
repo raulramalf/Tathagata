@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bookmark, FileText, Folder, Plus, Star, Trash2, X } from 'lucide-react'
+import { Circle, CircleCheck, Bookmark, FileText, Folder, Plus, Star, Trash2, X } from 'lucide-react'
 import { COLORS, db, type Kind, type SavedView } from './db'
 import { albumTree, compare, useAlbums, useDebounced, useImage, usePages, usePlacements, useTags, type Filter } from './hooks'
 import { createAlbum, createPage, ensureTag, storeImage, uid } from './lib/ops'
@@ -11,6 +11,8 @@ export const fail = (e: unknown) => alert(e instanceof Error ? e.message : Strin
 
 /** Texto con las palabras buscadas señaladas. */
 export const Marked = ({ parts }: { parts: { t: string; hit: boolean }[] }) => <>{parts.map((p, i) => (p.hit ? <mark key={i}>{p.t}</mark> : p.t))}</>
+
+export const Status = ({ done }: { done?: boolean }) => <span className={done ? 'status done' : 'status'}>{done ? <CircleCheck /> : <Circle />}{done ? 'Completada' : 'Pendiente'}</span>
 
 export function FavButton({ on, onChange }: { on: boolean; onChange: (on: boolean) => unknown }) {
   return <button className={on ? 'icon fav on' : 'icon fav'} aria-pressed={on} aria-label={on ? 'Quitar de favoritos' : 'Añadir a favoritos'} title={on ? 'Quitar de favoritos' : 'Añadir a favoritos'} onClick={() => onChange(!on)}><Star /></button>

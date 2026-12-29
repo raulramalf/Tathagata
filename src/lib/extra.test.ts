@@ -141,3 +141,15 @@ describe('páginas de muestra del mundo', () => {
     await removeDemo(); expect(await db.pages.toCollection().primaryKeys()).toEqual([mine]); expect(await db.tags.count()).toBe(0); expect(await db.albums.count()).toBe(0); expect(await db.places.count()).toBe(0)
   })
 })
+
+describe('páginas completadas', () => {
+  it('cuenta cada página una vez, con subálbumes, y conserva el estado al editar', async () => {
+    const a = await ops.createAlbum({ title: 'A' }), b = await ops.createAlbum({ title: 'B' }, a)
+    const x = await ops.createPage({ title: 'X' }, a); await ops.createPage({ title: 'Y' }, b); await ops.place(b, 'page', x)
+    const count = async () => ops.albumProgress(a, await db.placements.toArray(), new Map((await db.pages.toArray()).map((p) => [p.id, p])))
+    expect(await count()).toEqual({ total: 2, done: 0 })
+    await ops.setDone(x, true); expect(await count()).toEqual({ total: 2, done: 1 })
+    await ops.updatePage(x, { title: 'X2' }); expect((await db.pages.get(x))!.done).toBe(true)
+    await ops.deletePage(x); expect(await count()).toEqual({ total: 1, done: 0 })
+  })
+})

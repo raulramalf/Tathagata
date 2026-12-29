@@ -5,14 +5,14 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Eye, EyeOff, History as Clock, MapPin, Pencil, Plus, Presentation, Printer, Trash2, Waypoints, X } from 'lucide-react'
 import { db, type Page, type Relation, type Template } from '../db'
 import { albumTree, locations, useAlbums, useImage, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
-import { createRelation, deletePage, linkPlace, place, saveContent, setFav, uid, unplace, updatePage } from '../lib/ops'
+import { createRelation, deletePage, linkPlace, place, saveContent, setDone, setFav, uid, unplace, updatePage } from '../lib/ops'
 import { plainText, usedImages } from '../lib/text'
 import { Editor } from '../Editor'
 import { ago } from './Home'
 import { History } from '../History'
 import { PageCards } from './Study'
 import { WhenInput } from './Timeline'
-import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, TagInput, fail } from '../ui'
+import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, Status, TagInput, fail } from '../ui'
 
 export function PageView() {
   const { id = '' } = useParams()
@@ -68,6 +68,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
         <div className="tabs">
           <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
           <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
+          <button className="btn ghost state" aria-pressed={!!page.done} aria-label={page.done ? 'Completada: volver a dejar pendiente' : 'Pendiente: marcar como completada'} title={page.done ? 'Volver a dejar pendiente' : 'Marcar como completada'} onClick={() => setDone(page.id, !page.done)}><Status done={page.done} /></button>
           <i />
           <FavButton on={!!page.fav} onChange={(on) => setFav('page', page.id, on)} />
           <Link className="btn ghost" to={`/presentar/pagina/${page.id}`} title="Presentar a pantalla completa" aria-label="Presentar"><Presentation /></Link>

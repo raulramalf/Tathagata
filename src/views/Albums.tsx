@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Copy, Folde
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ROOT, db, type Album, type Page, type Placement } from '../db'
 import { albumTree, compare, locations, useImage, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
-import { createAlbum, createPage, deleteAlbum, dropPlacement, duplicateAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum, setFav } from '../lib/ops'
+import { albumProgress, createAlbum, createPage, deleteAlbum, dropPlacement, duplicateAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum, setFav } from '../lib/ops'
 import { OrgChart } from '../Chart'
 import { AlbumSelect, Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, fail, FavButton } from '../ui'
 import { PageCard } from './Pages'
@@ -12,9 +12,9 @@ import { PageCard } from './Pages'
 const STEP = 24
 
 /** Álbum como librillo: lomo de su color y tapa en un tono suave. */
-function Book({ album, to, info }: { album: Album; to: string; info: string }) {
+function Book({ album, to, info, progress }: { album: Album; to: string; info: string; progress: { done: number; total: number } }) {
   const cover = useImage(album.coverId)
-  return <Link className="book" draggable={false} style={{ '--c': album.color } as React.CSSProperties} to={to}>{cover && <img src={cover} alt="" draggable={false} />}<h3>{album.title || 'Sin título'}</h3><p>{info}</p></Link>
+  return <Link className="book" draggable={false} style={{ '--c': album.color } as React.CSSProperties} to={to}>{cover && <img src={cover} alt="" draggable={false} />}<h3>{album.title || 'Sin título'}</h3><p>{info}{progress.total > 0 && <span>{progress.done}/{progress.total} completadas</span>}</p></Link>
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
@@ -75,6 +75,7 @@ export function Albums() {
   const subs = kids.filter((k) => k.kind === 'album' && albums.has(k.refId))
   const pageMap = new Map(pages.map((p) => [p.id, p]))
   const items = kids.filter((k) => k.kind === 'page' && pageMap.has(k.refId))
+  const progress = albumProgress(id, placements, pageMap)
   const to = (ids: string[]) => `/albumes/${ids.join('/')}`
   const others = album ? locations('album', id, albumTree(albumList, placements), placements).filter((l) => l.path.join() !== path.slice(0, -1).join()) : []
 
@@ -121,7 +122,8 @@ export function Albums() {
             {album && <>
               {album.description && <p className="lead">{album.description}</p>}
               <div className="row meta">
-                <span className="muted">{pagesInAlbum(id, placements).size} páginas en total</span>
+                {progress.total ? <span className="progress"><progress value={progress.done} max={progress.total} aria-label="Páginas completadas" /><strong>{progress.done} de {progress.total}</strong> {progress.total === 1 ? 'completada' : 'completadas'}
+                  {progress.done < progress.total && <Link to={`/paginas?album=${id}&estado=pendiente`}>Ver pendientes</Link>}</span> : <span className="muted">Sin páginas</span>}
                 <FavButton on={!!album.fav} onChange={(on) => setFav('album', id, on)} />
                 <button className="btn ghost" onClick={() => setModal('editar')}><Pencil />Editar álbum</button>
                 <button className="btn ghost" onClick={async () => { const copy = await duplicateAlbum(id, path.at(-2) ?? ROOT); nav(`${to([...path.slice(0, -1), copy])}?editar`); setModal('editar') }}><Copy />Duplicar</button>
@@ -139,8 +141,9 @@ export function Albums() {
               box={(b: Box) => { const x = { className: b.leaf ? 'org-box leaf' : 'org-box', style: { '--c': b.color } as React.CSSProperties }; return b.to ? <Link {...x} to={b.to}>{b.text}</Link> : <div {...x}>{b.text}</div> }} /></div>}
             {!scheme && subs.length > 0 && <>{album && <h2 className="sec">Subálbumes</h2>}<div className="cards albums">{subs.map((k) => {
               const a = albums.get(k.refId)!
+              const n = albumProgress(a.id, placements, pageMap)
               const inner = placements.filter((p) => p.parentId === a.id && p.kind === 'album').length
-              return <div key={k.id} {...movable(k)}><Book album={a} to={to([...path, a.id])} info={`${inner ? `${plural(inner, 'álbum', 'álbumes')}, ` : ''}${plural(pagesInAlbum(a.id, placements).size, 'página', 'páginas')}`} />{tools(k, subs, a.title)}</div>
+              return <div key={k.id} {...movable(k)}><Book album={a} to={to([...path, a.id])} info={`${inner ? `${plural(inner, 'álbum', 'álbumes')}, ` : ''}${plural(n.total, 'página', 'páginas')}`} progress={n} />{tools(k, subs, a.title)}</div>
             })}</div></>}
             {!scheme && items.length > 0 && <><h2 className="sec">Páginas en este álbum</h2><div className="cards rows">{items.slice(0, count).map((k) =>
               <div key={k.id} {...movable(k)}><PageCard page={pageMap.get(k.refId)!} />{tools(k, items, pageMap.get(k.refId)!.title)}</div>)}</div></>}

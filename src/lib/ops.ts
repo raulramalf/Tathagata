@@ -48,6 +48,12 @@ export const updatePage = (id: string, changes: Partial<Page>, keep = true) => d
   return db.pages.update(id, { ...changes, updatedAt: Date.now() })
 })
 /** Fijar no es editar: no cambia la fecha de modificación. */
+export const setDone = (id: string, done: boolean) => db.pages.update(id, { done })
+/** Páginas de un álbum y sus subálbumes, y cuántas están completadas. Cada página cuenta una vez. */
+export function albumProgress(albumId: string, placements: Placement[], pages: Map<string, Page>) {
+  const list = [...pagesInAlbum(albumId, placements)].flatMap((id) => pages.get(id) ?? [])
+  return { total: list.length, done: list.filter((p) => p.done).length }
+}
 export const setFav = (kind: Kind, id: string, fav: boolean) => (kind === 'page' ? db.pages.update(id, { fav }) : db.albums.update(id, { fav }))
 
 export async function saveContent(id: string, doc: JSONContent, keep = true) {
