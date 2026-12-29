@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Eye, EyeOff, MapPin, Pencil, Plus, X } from 'lucide-react'
+import { Eye, EyeOff, MapPin, Pencil, Plus, Trash2, Waypoints, X } from 'lucide-react'
 import { db, type Page, type Relation, type Template } from '../db'
 import { albumTree, locations, useAlbums, useImage, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
 import { createRelation, deletePage, linkPlace, place, saveContent, uid, unplace, updatePage } from '../lib/ops'
@@ -46,20 +46,20 @@ function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
   const toc = headings.length > 1 && <ol className="toc">{headings.map((x, i) => <li key={i} className={`l${x.level}`}><button onClick={() => goTo(i)}>{x.text}</button></li>)}</ol>
   return (
     <main className={editing ? 'page sheet-wrap' : 'page'}>
-      {toc && <Side><nav aria-label="Contenido"><h2>Contenido</h2><button className="toc-top" onClick={() => article.current?.scrollIntoView({ behavior: 'smooth' })}>(Inicio)</button>{toc}</nav></Side>}
+      {toc && <Side><nav aria-label="Contenido"><h2>Contenido</h2><button className="toc-top" onClick={() => article.current?.scrollIntoView({ behavior: 'smooth' })}>Inicio</button>{toc}</nav></Side>}
       <article ref={article} className={`sheet w-${t.width} f-${t.font}`} style={{ '--accent': page.color } as React.CSSProperties}>
-        {editing ? <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" /> : <h1>{page.title || 'Sin título'}</h1>}
+        {editing ? <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" /> : <><h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}</>}
         <div className="tabs">
-          <span className="on">Página</span><Link to={`/nodos?foco=${page.id}`}>Conexiones</Link>
+          <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
+          <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
           <i />
-          <button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
-          <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button>
-          <button className="danger" onClick={remove}>Eliminar</button>
+          <Link className="btn ghost" to={`/nodos?foco=${page.id}`} title="Ver sus conexiones"><Waypoints /><span>Conexiones</span></Link>
+          <button className="btn ghost" onClick={remove} title="Eliminar página" aria-label="Eliminar página"><Trash2 /></button>
         </div>
         {editing ? <>
           <p className="hint">Escribe con libertad: los cambios se guardan solos. Pulsa «Leer» cuando termines.</p>
           <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
-        </> : page.subtitle && <p className="sub">{page.subtitle}</p>}
+        </> : null}
         {cover && t.cover === 'banda' && <img className="banner" src={cover} alt="" />}
         {!editing && (sideCover || sideFacts) && <aside className="infobox"><h2>{page.title || 'Sin título'}</h2>{sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
         {!editing && t.fields === 'arriba' && facts}
@@ -110,8 +110,8 @@ function Footer({ page }: { page: Page }) {
       {here.length > 0 && <section><h2>En el mapa</h2><ul className="bullets">{here.map((p) => <li key={p.id}><Link to={`/mapa?lugar=${p.id}`}>{p.name}</Link></li>)}</ul></section>}
       {data.back.some(Boolean) && <section><h2>Lo que enlaza aquí</h2><p>{data.back.filter((p) => !!p).map((p, i) => <span key={p.id}>{i > 0 && ' · '}{link(p)}</span>)}</p></section>}
       {(where.length > 0 || mine.length > 0) && <div className="catbox">
-        {where.length > 0 && <p><Link to="/albumes">Álbumes</Link>: {where.map((w, i) => <span key={w.path.join('/')}>{i > 0 && ' | '}<Link to={`/albumes/${w.path.join('/')}`}>{w.label}</Link></span>)}</p>}
-        {mine.length > 0 && <p>Etiquetas: {mine.map((x, i) => <span key={x.id}>{i > 0 && ' | '}<Link to={`/paginas?etiqueta=${x.id}`}>{x.name}</Link></span>)}</p>}
+        {where.length > 0 && <p><span>Álbumes</span>{where.map((w) => <Link key={w.path.join('/')} to={`/albumes/${w.path.join('/')}`}>{w.label}</Link>)}</p>}
+        {mine.length > 0 && <p><span>Etiquetas</span>{mine.map((x) => <Link key={x.id} to={`/paginas?etiqueta=${x.id}`}>{x.name}</Link>)}</p>}
       </div>}
       <p className="muted small">Última edición: {ago(page.updatedAt)}.</p>
     </footer>

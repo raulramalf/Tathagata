@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { FilePlus, FolderPlus, Globe, Waypoints } from 'lucide-react'
+import { FilePlus, Folder, FolderPlus, Globe, Waypoints } from 'lucide-react'
 import { ROOT } from '../db'
 import { compare, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
 import { loadDemo } from '../lib/demo'
@@ -21,8 +21,8 @@ export function Home() {
   const recent = [...pages].sort((a, b) => b.updatedAt - a.updatedAt || compare(a.title, b.title)).slice(0, 8)
   const newPage = async () => nav(`/paginas/${await createPage()}?editar`)
   return (
-    <main className="page">
-      <section className="welcome"><h1>Te damos la bienvenida a tu biblioteca</h1>
+    <main className="page"><div className="home">
+      <section className="welcome"><h1>Tu biblioteca</h1>
         <p>{pages.length ? <><Link to="/paginas">{pages.length} páginas</Link>, <Link to="/albumes">{albums.length} álbumes</Link> y <Link to="/mapa">{places.length} lugares</Link>.</> : 'Aquí reunirás tus páginas, ordenadas por temas, conexiones y lugares.'}</p></section>
       <div className="start">
         <button onClick={newPage}><FilePlus /><strong>Crear una página</strong><span>Escribe sobre cualquier tema</span></button>
@@ -38,15 +38,15 @@ export function Home() {
         <div className="boxes">
           {featured && <section className="box"><h2>Página destacada</h2>
             {cover && <img src={cover} alt="" />}
-            <p><Link to={`/paginas/${featured.id}`}><strong>{featured.title || 'Sin título'}</strong></Link>. {featured.excerpt}{featured.excerpt.length >= 220 && '…'}</p>
+            <p className="feature"><Link to={`/paginas/${featured.id}`}><strong>{featured.title || 'Sin título'}</strong></Link>{featured.excerpt}{featured.excerpt.length >= 220 && '…'}</p>
             <p><Link to={`/paginas/${featured.id}`}>Leer la página</Link></p></section>}
           <section className="box"><h2>Cambios recientes</h2>
-            <ul className="bullets">{recent.map((p) => <li key={p.id}><Link to={`/paginas/${p.id}`}>{p.title || 'Sin título'}</Link> <small className="muted">{ago(p.updatedAt)}</small></li>)}</ul></section>
+            <ul className="recent">{recent.map((p) => <li key={p.id}><Link to={`/paginas/${p.id}`}>{p.title || 'Sin título'}</Link> <small className="muted">{ago(p.updatedAt)}</small></li>)}</ul></section>
           <section className="box full"><h2>Explorar por álbumes</h2>
-            {top.length ? <ul className="bullets cols">{top.map((a) => <li key={a.id}><Link to={`/albumes/${a.id}`}>{a.title || 'Sin título'}</Link> <small className="muted">({pagesInAlbum(a.id, placements).size})</small></li>)}</ul>
+            {top.length ? <div className="chips">{top.map((a) => <Link key={a.id} to={`/albumes/${a.id}`}><Folder color={a.color} />{a.title || 'Sin título'}<small className="muted">{pagesInAlbum(a.id, placements).size}</small></Link>)}</div>
               : <p className="muted">Todavía no hay álbumes. Sirven para reunir páginas del mismo tema.</p>}</section>
         </div>
       )}
-    </main>
+    </div></main>
   )
 }

@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { FilePlus, FileText, FolderTree, Globe, House, MapPin, Search as SearchIcon, Settings as Gear, Waypoints } from 'lucide-react'
+import { FilePlus, FileText, FolderTree, Globe, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
 import { albumTree, useDebounced } from './hooks'
@@ -74,7 +74,6 @@ function Search() {
           if (e.key === 'ArrowUp') { e.preventDefault(); setI(Math.max(i - 1, 0)) }
           if (e.key === 'Escape') done()
         }} />
-      <button className="btn">Buscar</button>
       {open && options.length > 0 && <ul id="resultados" role="listbox" onMouseDown={(e) => e.preventDefault()}>{options.map((o, j) =>
         <li key={o.key} role="option" aria-selected={i === j} onMouseMove={() => setI(j)} onClick={() => go(j)}>{o.body}</li>)}</ul>}
     </form>
@@ -94,22 +93,18 @@ function Shell() {
   return (
     <>
       <header className="masthead">
-        <Link to="/" className="brand" aria-label="Tathagata, portada"><img src="/icon.svg" alt="" /><span><b>Tathagata</b><small>Biblioteca de conocimiento</small></span></Link>
+        <Link to="/" className="brand" aria-label="Tathagata, portada"><img src="/icon.svg" alt="" /><span><b>Tathagata</b></span></Link>
         <Search />
         <button className="btn primary" onClick={create} aria-label="Crear página"><FilePlus /><span>Crear página</span></button>
         <Link to="/ajustes" className="icon" aria-label="Ajustes y copias" title="Ajustes y copias"><Gear /></Link>
       </header>
       <div className="shell">
         <div className="side-nav">
-          <nav aria-label="Principal"><h2>Navegación</h2><ul>
-            {NAV.map(([to, label]) => <li key={to}><NavLink to={to} end={to === '/'}>{label}</NavLink></li>)}
-            <li><button onClick={random}>Página aleatoria</button></li>
+          <nav aria-label="Principal"><ul>
+            {NAV.map(([to, label, I]) => <li key={to}><NavLink to={to} end={to === '/'}><I />{label}</NavLink></li>)}
+            <li><button onClick={random}><Shuffle />Página aleatoria</button></li>
           </ul></nav>
           <div id="side-slot" />
-          <nav aria-label="Herramientas"><h2>Herramientas</h2><ul>
-            <li><button onClick={create}>Crear página</button></li>
-            <li><NavLink to="/ajustes">Ajustes y copias</NavLink></li>
-          </ul></nav>
         </div>
         <Guard key={pathname.split('/')[1]}><Suspense fallback={<main className="page" />}><Routes>
           <Route path="/" element={<Home />} />

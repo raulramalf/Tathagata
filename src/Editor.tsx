@@ -77,7 +77,7 @@ const SectionEdit = Extension.create<{ onEdit: (pos: number) => void }>({
             if (node.type.name !== 'heading') return
             const end = pos + node.nodeSize - 1
             list.push(Decoration.widget(end, () => {
-              const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sec-edit', textContent: 'editar' })
+              const b = Object.assign(document.createElement('button'), { type: 'button', className: 'sec-edit', textContent: 'Editar' })
               b.setAttribute('aria-label', `Editar el apartado ${node.textContent}`)
               b.onclick = () => options.onEdit(end)
               return b
