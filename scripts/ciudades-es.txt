@@ -1,0 +1,98 @@
+# Nombres en español de ciudades: PAÍS Nombre de GeoNames=Nombre en español | …
+ES Gasteiz / Vitoria=Vitoria | Donostia / San Sebastián=San Sebastián | Castelló de la Plana=Castellón de la Plana | Cadiz=Cádiz | Gandia=Gandía | Palma=Palma de Mallorca | Vila-real=Villarreal | Calvià=Calviá
+PT Lisbon=Lisboa | Porto=Oporto | Coimbra=Coímbra
+FR Paris=París | Marseille=Marsella | Nice=Niza | Bordeaux=Burdeos | Strasbourg=Estrasburgo | Toulon=Tolón | Perpignan=Perpiñán | Orléans=Orleans | Nîmes=Nimes | Rouen=Ruan | Le Havre=El Havre
+IT Rome=Roma | Milan=Milán | Naples=Nápoles | Turin=Turín | Genoa=Génova | Bologna=Bolonia | Florence=Florencia | Padova=Padua | Messina=Mesina | Taranto=Tarento | Reggio Calabria=Regio de Calabria | Reggio nell'Emilia=Reggio Emilia | Modena=Módena | Bergamo=Bérgamo | Rimini=Rímini | Sassari=Sácer
+DE Berlin=Berlín | Hamburg=Hamburgo | Munich=Múnich | Köln=Colonia | Frankfurt am Main=Fráncfort | Nürnberg=Núremberg | Dresden=Dresde | Aachen=Aquisgrán | Augsburg=Augsburgo | Göttingen=Gotinga | Freiburg=Friburgo | Regensburg=Ratisbona | Mainz=Maguncia | Trier=Tréveris | Magdeburg=Magdeburgo | Würzburg=Wurzburgo | Duisburg=Duisburgo | Tübingen=Tubinga | Koblenz=Coblenza | Konstanz=Constanza | Wolfsburg=Wolfsburgo
+GB London=Londres | Edinburgh=Edimburgo
+IE Dublin=Dublín | Luimneach=Limerick
+NL Amsterdam=Ámsterdam | Rotterdam=Róterdam | The Hague=La Haya | Groningen=Groninga | Nijmegen=Nimega | 's-Hertogenbosch=Bolduque
+BE Brussels=Bruselas | Antwerpen=Amberes | Gent=Gante | Brugge=Brujas | Liège=Lieja | Leuven=Lovaina | Mechelen=Malinas
+LU Luxembourg=Luxemburgo
+CH Zürich=Zúrich | Genève=Ginebra | Basel=Basilea | Bern=Berna | Lausanne=Lausana | Luzern=Lucerna
+AT Vienna=Viena | Salzburg=Salzburgo
+DK Copenhagen=Copenhague
+SE Stockholm=Estocolmo | Göteborg=Gotemburgo | Uppsala=Upsala
+IS Reykjavík=Reikiavik
+PL Warsaw=Varsovia | Kraków=Cracovia | Łódź=Lodz | Wrocław=Breslavia | Poznań=Poznan
+CZ Prague=Praga
+RO Bucharest=Bucarest | Iaşi=Iasi | Timişoara=Timisoara | Constanţa=Constanza | Braşov=Brasov
+BG Sofia=Sofía
+GR Athens=Atenas | Thessaloníki=Salónica | Piraeus=El Pireo | Pátra=Patras | Irákleion=Heraclión | Lárisa=Larisa
+RS Belgrade=Belgrado
+SI Ljubljana=Liubliana
+CY Limassol=Limasol
+LT Vilnius=Vilna
+EE Tallinn=Tallin
+MD Chisinau=Chisináu
+UA Kyiv=Kiev | Kharkiv=Járkov | Odessa=Odesa | Kherson=Jersón | Zaporizhia=Zaporiyia | Lviv=Leópolis | Sevastopol=Sebastopol | Simferopol=Simferópol | Mariupol=Mariúpol | Luhansk=Lugansk | Chernihiv=Chernígov
+BY Homyel'=Gómel
+RU Moscow=Moscú | Saint Petersburg=San Petersburgo | Yekaterinburg=Ekaterimburgo | Nizhniy Novgorod=Nizhni Nóvgorod | Rostov-na-Donu=Rostov del Don | Kazan=Kazán | Chelyabinsk=Cheliábinsk | Volgograd=Volgogrado | Kaliningrad=Kaliningrado | Khabarovsk=Jabárovsk | Ulyanovsk=Uliánovsk | Astrakhan=Astracán | Arkhangel’sk=Arcángel | Tyumen=Tiumén | Voronezh=Vorónezh | Saratov=Sarátov | Belgorod=Bélgorod | Tol’yatti=Toliatti | Makhachkala=Majachkalá | Orël=Oriol
+TR Istanbul=Estambul | İzmir=Esmirna | Trabzon=Trebisonda
+GE Tbilisi=Tiflis
+AM Yerevan=Ereván
+AZ Baku=Bakú
+IL Jerusalem=Jerusalén
+SY Damascus=Damasco | Aleppo=Alepo
+IQ Baghdad=Bagdad | Basrah=Basora | Karbala=Kerbala | Najaf=Nayaf
+IR Tehran=Teherán | Isfahan=Isfahán
+SA Riyadh=Riad | Jeddah=Yeda | Mecca=La Meca | Sulţānah=Sultana
+YE Sanaa=Saná | Aden=Adén
+AE Dubai=Dubái | Abu Dhabi=Abu Dabi | Sharjah=Sarja
+OM Muscat=Mascate
+JO Amman=Amán
+KW Kuwait City=Kuwait
+AF Kandahār=Kandahar
+IN Mumbai=Bombay | Kolkata=Calcuta | Chennai=Madrás | Bengaluru=Bangalore | Varanasi=Benarés
+BD Dhaka=Daca
+NP Kathmandu=Katmandú
+MM Yangon=Rangún | Nay Pyi Taw=Naipyidó
+KH Phnom Penh=Nom Pen
+LA Vientiane=Vientián
+VN Hanoi=Hanói | Ho Chi Minh City=Ciudad Ho Chi Minh | Huế=Hue
+SG Singapore=Singapur
+ID Jakarta=Yakarta
+CN Beijing=Pekín | Guangzhou=Cantón | Nanjing=Nankín | Shanghai=Shanghái | Kashgar=Kasgar
+MO Macau=Macao
+TW Taipei=Taipéi
+KR Seoul=Seúl
+KP Pyongyang=Pionyang
+JP Tokyo=Tokio | Kyoto=Kioto
+MN Ulan Bator=Ulán Bator
+KZ Nur-Sultan=Astaná | Almaty=Almatý
+UZ Tashkent=Taskent | Samarkand=Samarcanda | Bukhara=Bujará
+KG Bishkek=Biskek
+TJ Dushanbe=Dusambé
+TM Ashgabat=Asjabad
+EG Cairo=El Cairo | Alexandria=Alejandría | Giza=Guiza | Port Said=Puerto Saíd | Luxor=Lúxor | Aswan=Asuán | Asyūţ=Asiut | Al Manşūrah=El Mansura | Al Fayyūm=El Fayum
+LY Tripoli=Trípoli | Benghazi=Bengasi
+TN Tunis=Túnez
+DZ Algiers=Argel | Oran=Orán | Constantine=Constantina
+MA Marrakesh=Marrakech | Fès=Fez | Tangier=Tánger | Tétouan=Tetuán | Meknès=Mequinez | Al Hoceïma=Alhucemas | Sale=Salé | Oujda-Angad=Uchda
+EH Laayoune=El Aaiún
+MR Nouakchott=Nuakchot
+SD Khartoum=Jartum | Port Sudan=Puerto Sudán
+SS Juba=Yuba
+ET Addis Ababa=Adís Abeba
+SO Mogadishu=Mogadiscio
+DJ Djibouti=Yibuti
+TZ Dar es Salaam=Dar es-Salam | Zanzibar=Zanzíbar
+BI Bujumbura=Buyumbura
+CD Kinshasa=Kinsasa
+CM Yaoundé=Yaundé | Douala=Duala
+TD N'Djamena=Yamena
+BF Ouagadougou=Uagadugú
+BJ Cotonou=Cotonú
+CI Abidjan=Abiyán
+GH Accra=Acra
+GN Conakry=Conakri
+ZA Cape Town=Ciudad del Cabo | Johannesburg=Johannesburgo | Port Elizabeth=Puerto Elizabeth
+AU Sydney=Sídney | Canberra=Camberra
+US New York City=Nueva York | Philadelphia=Filadelfia | New Orleans=Nueva Orleans | Los Angeles=Los Ángeles | San Jose=San José | The Bronx=El Bronx | Washington, D.C.=Washington D. C.
+CA Montréal=Montreal | Québec=Quebec
+CU Havana=La Habana
+HT Port-au-Prince=Puerto Príncipe
+MX Mexico City=Ciudad de México | Juárez=Ciudad Juárez
+GT Guatemala City=Ciudad de Guatemala
+BR Brasília=Brasilia | Rio de Janeiro=Río de Janeiro
+GF Cayenne=Cayena

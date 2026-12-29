@@ -7,6 +7,7 @@ import { exportLibrary, importLibrary } from './backup'
 import { demoCount, loadDemo, removeDemo } from './demo'
 import { feature } from 'topojson-client'
 import world from 'world-atlas/countries-50m.json'
+import cities from '../geo/cities.json'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from './geo'
 import * as ops from './ops'
 import { toMarkdown } from './text'
@@ -135,6 +136,11 @@ describe('geografía', () => {
     expect(outside).toEqual([])
     const [lon, lat] = mainPart(features.find((f: any) => f.properties.name === 'France').geometry).label
     expect(lat).toBeGreaterThan(45); expect(lat).toBeLessThan(48); expect(lon).toBeGreaterThan(1); expect(lon).toBeLessThan(4)
+  })
+  it('muestra las ciudades en español y conserva el nombre original', () => {
+    const by = (cc: string, original: string) => cities.find((c) => c[4] === cc && c[5] === original)?.[0]
+    expect(['PT Lisbon', 'GB London', 'EG Alexandria', 'CN Beijing', 'IN Sūrat'].map((k) => by(k.slice(0, 2), k.slice(3)))).toEqual(['Lisboa', 'Londres', 'Alejandría', 'Pekín', 'Surat'])
+    expect(cities.find((c) => c[0] === 'London' && c[4] === 'CA')).toBeTruthy() // London (Ontario) no es Londres
   })
   it('lee coordenadas', () => {
     expect(parseCoords('27.98, 86.92')).toEqual([86.92, 27.98])

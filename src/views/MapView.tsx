@@ -20,7 +20,7 @@ import { normalize } from '../lib/text'
 import { Colors, Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
 interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number }
-type City = [name: string, lon: number, lat: number, pop: number, cc: string]
+type City = [name: string, lon: number, lat: number, pop: number, cc: string, original?: string]
 interface Cam { lon: number; lat: number; k: number }
 interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; cam: Cam }
 type Tool = 'explorar' | 'punto' | 'zona' | 'paises'
@@ -366,7 +366,7 @@ export function MapView() {
   const results = n && !coords ? {
     places: visible.filter((p) => normalize(p.name).includes(n)).slice(0, 6),
     countries: (geo.low ?? []).filter((x) => normalize(x.name).includes(n)).slice(0, 5),
-    cities: (geo.cities ?? []).filter((t) => normalize(t[0]).startsWith(n)).slice(0, 6),
+    cities: (geo.cities ?? []).filter((t) => normalize(t[0]).startsWith(n) || (t[5] && normalize(t[5]).startsWith(n))).slice(0, 6),
   } : null
   const region = useMemo(() => { try { return new Intl.DisplayNames('es', { type: 'region' }) } catch { return null } }, [])
   const current = found.map((id) => (places ?? []).find((p) => p.id === id)).filter((p): p is Place => !!p)
