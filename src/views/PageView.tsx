@@ -2,17 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Eye, EyeOff, History as Clock, MapPin, Pencil, Plus, Presentation, Printer, Trash2, Waypoints, X } from 'lucide-react'
+import { Eye, EyeOff, History as Clock, Link2, MapPin, Pencil, Plus, Presentation, Printer, Trash2, Volume2, Waypoints, X } from 'lucide-react'
 import { db, type Page, type Relation, type Template } from '../db'
-import { albumTree, locations, useAlbums, useImage, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
-import { createRelation, deletePage, linkPlace, place, saveContent, setDone, setFav, uid, unplace, updatePage } from '../lib/ops'
+import { albumTree, locations, useAlbums, useImage, usePageTypes, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
+import { createRelation, deletePage, linkPlace, place, saveContent, setFav, typePages, uid, unplace, updatePage } from '../lib/ops'
 import { plainText, usedImages } from '../lib/text'
 import { Editor } from '../Editor'
 import { ago } from './Home'
 import { History } from '../History'
+import { ReadAloud, canSpeak } from '../ReadAloud'
+import { ignoreMention, linkIn, pending, type Named } from '../lib/mentions'
 import { PageCards } from './Study'
 import { WhenInput } from './Timeline'
-import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, Status, TagInput, fail } from '../ui'
+import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, StatePick, TagInput, fail } from '../ui'
 
 export function PageView() {
   const { id = '' } = useParams()
@@ -39,7 +41,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
   const [params, setParams] = useSearchParams()
   const editing = params.has('editar')
   const [initial] = useState(first ?? doc)
-  const [past, setPast] = useState(false)
+  const [past, setPast] = useState(false), [voice, setVoice] = useState(false)
   const article = useRef<HTMLElement>(null)
   const templates = useTemplates()
   const t = templates.find((x) => x.id === page.templateId) ?? templates[0]
@@ -52,7 +54,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
     await deletePage(page.id)
     nav('/paginas')
   }
-  const data = [...(page.when ? [{ name: 'Época', value: page.when.text }] : []), ...page.fields]
+  const data = [...(page.when ? [{ name: 'Época', value: page.when.text }] : []), ...page.fields.filter((f) => f.value.trim())]
   const list = data.length > 0 && <dl className="facts">{data.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
   const notes = page.notes?.trim() && <div className="notes">{page.notes.trim().split(/\n\s*\n/).map((x, i) => <p key={i}>{x}</p>)}</div>
   const facts = (list || notes) && <>{list}{notes}</>
@@ -68,7 +70,8 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
         <div className="tabs">
           <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
           <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
-          <button className="btn ghost state" aria-pressed={!!page.done} aria-label={page.done ? 'Completada: volver a dejar pendiente' : 'Pendiente: marcar como completada'} title={page.done ? 'Volver a dejar pendiente' : 'Marcar como completada'} onClick={() => setDone(page.id, !page.done)}><Status done={page.done} /></button>
+          <StatePick page={page} />
+          {canSpeak() && <button className="btn ghost listen" aria-pressed={voice} title="Escuchar la página" onClick={() => setVoice(!voice)}><Volume2 /><span>Escuchar</span></button>}
           <i />
           <FavButton on={!!page.fav} onChange={(on) => setFav('page', page.id, on)} />
           <Link className="btn ghost" to={`/presentar/pagina/${page.id}`} title="Presentar a pantalla completa" aria-label="Presentar"><Presentation /></Link>
@@ -77,6 +80,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
           <Link className="btn ghost" to={`/nodos?foco=${page.id}`} title="Ver sus conexiones"><Waypoints /><span>Conexiones</span></Link>
           <button className="btn ghost" onClick={remove} title="Eliminar página" aria-label="Eliminar página"><Trash2 /></button>
         </div>
+        {voice && <ReadAloud title={page.title} doc={doc} onClose={() => setVoice(false)} />}
         {editing ? <>
           <p className="hint">Escribe con libertad: los cambios se guardan solos. Pulsa «Leer» cuando termines.</p>
           <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
@@ -113,6 +117,7 @@ function headingsOf(doc: JSONContent) {
 
 /** Pie de lectura: véase también, lugares, qué enlaza aquí, álbumes y etiquetas. */
 function Footer({ page }: { page: Page }) {
+  const kind = usePageTypes().find((x) => x.id === page.typeId)
   const types = useRelationTypes() ?? [], tags = useTags() ?? [], places = usePlaces() ?? [], placements = usePlacements() ?? []
   const where = locations('page', page.id, albumTree(useAlbums() ?? [], placements), placements)
   const data = useLiveQuery(async () => {
@@ -127,18 +132,39 @@ function Footer({ page }: { page: Page }) {
   const self = page.title || 'Sin título'
   return (
     <footer className="foot">
+      <Mentions page={page} />
       {data.rel.length > 0 && <section><h2>Véase también</h2><ul className="bullets">{data.rel.map((r, i) => {
         const o = data.others[i], name = types.find((x) => x.id === r.typeId)?.name
         return o && <li key={r.id}>{link(o)} <span className="muted">({r.from === page.id ? `${self}: ${name}` : `${name} ${self}`})</span>{r.description && `. ${r.description}`}</li>
       })}</ul></section>}
       {here.length > 0 && <section><h2>En el mapa</h2><ul className="bullets">{here.map((p) => <li key={p.id}><Link to={`/mapa?lugar=${p.id}`}>{p.name}</Link></li>)}</ul></section>}
       {data.back.some(Boolean) && <section><h2>Lo que enlaza aquí</h2><p>{data.back.filter((p) => !!p).map((p, i) => <span key={p.id}>{i > 0 && ' · '}{link(p)}</span>)}</p></section>}
-      {(where.length > 0 || mine.length > 0) && <div className="catbox">
+      {(where.length > 0 || mine.length > 0 || kind) && <div className="catbox">
+        {kind && <p><span>Tipo</span><Link to={`/paginas?tipo=${kind.id}`}>{kind.name}</Link></p>}
         {where.length > 0 && <p><span>Álbumes</span>{where.map((w) => <Link key={w.path.join('/')} to={`/albumes/${w.path.join('/')}`}>{w.label}</Link>)}</p>}
         {mine.length > 0 && <p><span>Etiquetas</span>{mine.map((x) => <Link key={x.id} to={`/paginas?etiqueta=${x.id}`}>{x.name}</Link>)}</p>}
       </div>}
       <p className="muted small">Última edición: {ago(page.updatedAt)}.</p>
     </footer>
+  )
+}
+
+/** Páginas nombradas en el texto sin enlace, aquí y en las demás. */
+function Mentions({ page }: { page: Page }) {
+  const [found, setFound] = useState<Awaited<ReturnType<typeof pending>>>(), [busy, setBusy] = useState(false)
+  const load = () => pending(page.id).then(setFound)
+  useEffect(() => { let live = true; const t = setTimeout(() => pending(page.id).then((r) => live && setFound(r)), 250); return () => { live = false; clearTimeout(t) } }, [page.id, page.title, page.updatedAt])
+  if (!found || (!found.here.length && !found.there.length)) return null
+  const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); await load() } catch (e) { fail(e) } finally { setBusy(false) } }
+  const self: Named = { id: page.id, title: page.title }
+  const rows = (list: Named[], link: (x: Named) => Promise<unknown>, skip: (x: Named) => Promise<unknown>) => <ul className="list">{list.slice(0, 12).map((x) => <li key={x.id}><Link className="grow" to={`/paginas/${x.id}`}>{x.title || 'Sin título'}</Link>
+    <button className="btn act" disabled={busy} aria-label={`Enlazar ${x.title}`} onClick={() => run(() => link(x))}><Link2 />Enlazar</button><button className="icon" disabled={busy} aria-label={`No volver a avisar de ${x.title}`} title="No volver a avisar" onClick={() => run(() => skip(x))}><X /></button></li>)}</ul>
+  return (
+    <section className="mentions"><h2>Menciones sin enlazar</h2>
+      {found.here.length > 0 && <><p className="muted">Este texto nombra páginas que ya tienes{found.here.length > 12 ? ` (${found.here.length}; se muestran 12)` : ''}:</p>{rows(found.here, (x) => linkIn(page.id, [x]), (x) => ignoreMention(page.id, x.id))}
+        {found.here.length > 1 && <button className="btn" disabled={busy} onClick={() => run(() => linkIn(page.id, found.here))}><Link2 />Enlazar todas ({found.here.length})</button>}</>}
+      {found.there.length > 0 && <><p className="muted">Estas páginas nombran «{page.title}» sin enlazarla{found.there.length > 12 ? ` (${found.there.length}; se muestran 12)` : ''}:</p>{rows(found.there, (x) => linkIn(x.id, [self]), (x) => ignoreMention(x.id, page.id))}</>}
+    </section>
   )
 }
 
@@ -204,9 +230,12 @@ function Appearance({ page, templates, up }: { page: Page; templates: Template[]
 }
 
 function Facts({ page, up }: { page: Page; up: (c: Partial<Page>) => unknown }) {
+  const types = usePageTypes()
   const set = (i: number, c: Partial<Page['fields'][0]>) => up({ fields: page.fields.map((f, j) => (i === j ? { ...f, ...c } : f)) })
   return (
     <section><h2>Datos</h2>
+      <Field label="Tipo de página"><select value={page.typeId ?? ''} onChange={(e) => typePages([page.id], e.target.value || undefined, types)}><option value="">Sin tipo</option>{types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></Field>
+      {page.typeId && <p className="muted small">Los datos que dejes vacíos no se muestran. <Link to="/ajustes">Cambiar los tipos</Link></p>}
       {page.fields.map((f, i) => (
         <div className="row fact" key={i}>
           <LiveText value={f.name} onSave={(name) => set(i, { name })} placeholder="Dato" aria-label="Nombre del dato" />

@@ -1,6 +1,7 @@
+import { slug } from '../lib/text'
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Copy, FolderPlus, GitCompare, LayoutGrid, Link2, ListTree, MapPin, Network, Pencil, Plus, Presentation, Printer, Trash2, Unlink } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Copy, FolderPlus, GitCompare, LayoutGrid, Link2, ListTree, MapPin, Network, Pencil, Plus, Presentation, Printer, Trash2, Unlink, Download, Images, Share2 } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ROOT, db, type Album, type Page, type Placement } from '../db'
 import { albumTree, compare, locations, useImage, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
@@ -61,7 +62,7 @@ export function Albums() {
   const albumList = useAlbums(), pages = usePages(), placements = usePlacements()
   const places = usePlaces() ?? []
   const refs = useLiveQuery(() => db.placeRefs.where('[kind+refId]').equals(['album', id]).toArray(), [id]) ?? []
-  const [modal, setModal] = useState<'editar' | 'incluir' | null>(useSearchParams()[0].has('editar') ? 'editar' : null)
+  const [modal, setModal] = useState<'editar' | 'incluir' | null | 'compartir'>(useSearchParams()[0].has('editar') ? 'editar' : null)
   const [sorting, setSorting] = useState(false)
   const [scheme, setScheme] = useState(false)
   const [drag, setDrag] = useState({ id: '', over: '' })
@@ -122,13 +123,15 @@ export function Albums() {
             {album && <>
               {album.description && <p className="lead">{album.description}</p>}
               <div className="row meta">
-                {progress.total ? <Progress {...progress} to={`/paginas?album=${id}&estado=pendiente`} /> : <span className="muted">Sin páginas</span>}
+                {progress.total ? <Progress {...progress} to={`/paginas?album=${id}&estado=falta`} /> : <span className="muted">Sin páginas</span>}
                 <FavButton on={!!album.fav} onChange={(on) => setFav('album', id, on)} />
                 <button className="btn ghost" onClick={() => setModal('editar')}><Pencil />Editar álbum</button>
                 <button className="btn ghost" onClick={async () => { const copy = await duplicateAlbum(id, path.at(-2) ?? ROOT); nav(`${to([...path.slice(0, -1), copy])}?editar`); setModal('editar') }}><Copy />Duplicar</button>
                 {view}{organize}
                 <Link className="btn ghost" to={`/presentar/album/${id}`}><Presentation />Presentar</Link>
                 <Link className="btn ghost" to={`/imprimir/album/${id}`}><Printer />Imprimir o PDF</Link>
+                <Link className="btn ghost" to={`/galeria?album=${id}`}><Images />Galería</Link>
+                <button className="btn ghost" disabled={!progress.total} onClick={() => setModal('compartir')}><Share2 />Compartir</button>
                 <Link className="btn ghost" to={`/comparar?a=${id}`}><GitCompare />Comparar</Link>
                 <Link className="btn ghost" to={`/nodos?album=${id}`}><Network />Ver en nodos</Link>
                 {places.filter((p) => refs.some((r) => r.placeId === p.id)).map((p) => <Link key={p.id} className="btn ghost" to={`/mapa?lugar=${p.id}`}><MapPin color={p.color} />{p.name}</Link>)}
@@ -153,6 +156,7 @@ export function Albums() {
         )}
       </div>
       {modal === 'incluir' && <Picker title="Incluir en este álbum" kinds={['page', 'album']} exclude={new Set([id, ...kids.map((k) => k.refId)])} onClose={() => setModal(null)} onPick={(kind, ref) => place(id, kind, ref)} />}
+      {modal === 'compartir' && album && <Share id={id} title={album.title || 'Sin título'} count={progress.total} onClose={() => setModal(null)} />}
       {modal === 'editar' && album && (
         <Modal title="Editar álbum" onClose={() => setModal(null)}>
           <div className="stack">
@@ -168,6 +172,28 @@ export function Albums() {
         </Modal>
       )}
     </main>
+  )
+}
+
+/** Crea el archivo que se puede enviar a cualquiera. */
+function Share({ id, title, count, onClose }: { id: string; title: string; count: number; onClose: () => void }) {
+  const [text, setText] = useState(''), [size, setSize] = useState(0)
+  const make = async () => {
+    setSize(0); setText('Preparando el archivo…')
+    try {
+      const { shareAlbum } = await import('../lib/share'), r = await shareAlbum(id, setText), blob = new Blob([r.html], { type: 'text/html' }), url = URL.createObjectURL(blob)
+      Object.assign(document.createElement('a'), { href: url, download: `${slug(r.name)}.html` }).click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      setSize(blob.size); setText('')
+    } catch (e) { setText(''); fail(e) }
+  }
+  return (
+    <Modal title="Compartir álbum" onClose={onClose}>
+      <p>Se descargará un archivo con «{title}» y {plural(count, 'página', 'páginas')}, subálbumes incluidos. Quien lo reciba lo abre en su navegador, sin instalar nada y sin conexión.</p>
+      <p className="muted">Incluye textos, datos, notas al margen, fuentes e imágenes. No incluye tus comentarios, tus preguntas de repaso ni los archivos de audio, vídeo y PDF. Es una copia: los cambios que hagas después no le llegarán.</p>
+      <div className="row"><button className="btn primary" disabled={!!text} onClick={make}><Download />Descargar archivo</button></div>
+      <p role="status" className="muted">{text || (size ? `Archivo descargado (${size < 1e6 ? `${Math.ceil(size / 1000)} KB` : `${(size / 1e6).toLocaleString('es', { maximumFractionDigits: 1 })} MB`}). Envíalo por correo o por mensaje.` : '')}</p>
+    </Modal>
   )
 }
 

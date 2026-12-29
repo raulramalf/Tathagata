@@ -7,12 +7,12 @@ import { db, type Album, type Page } from '../db'
 import { useImage } from '../hooks'
 import { Reader } from '../Editor'
 import { Empty } from '../ui'
-import { albumContents } from './Present'
+import { albumContents } from '../lib/contents'
 
 interface Book { album?: Album; parts: { albumId: string; title: string; pages: { page: Page; doc: JSONContent }[] }[] }
 function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
   const cover = useImage(page.coverId)
-  const facts = [...(page.when ? [{ name: 'Época', value: page.when.text }] : []), ...page.fields.filter((f) => f.name || f.value)]
+  const facts = [...(page.when ? [{ name: 'Época', value: page.when.text }] : []), ...page.fields.filter((f) => f.value.trim())]
   return (
     <article className="leaf">
       <h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}

@@ -136,5 +136,6 @@ export async function removeDemo() {
   for (const id of await db.pages.where('id').startsWith(P).primaryKeys()) await deletePage(id, false)
   for (const id of await db.albums.where('id').startsWith(P).primaryKeys()) await deleteAlbum(id, false)
   for (const id of await db.places.where('id').startsWith(P).primaryKeys()) await deletePlace(id, false)
+  await db.routes.where('id').startsWith(P).delete()
   await cleanTags()
 }

@@ -148,7 +148,7 @@ describe('páginas completadas', () => {
     const x = await ops.createPage({ title: 'X' }, a); await ops.createPage({ title: 'Y' }, b); await ops.place(b, 'page', x)
     const count = async () => ops.albumProgress(a, await db.placements.toArray(), new Map((await db.pages.toArray()).map((p) => [p.id, p])))
     expect(await count()).toEqual({ total: 2, done: 0 })
-    await ops.setDone(x, true); expect(await count()).toEqual({ total: 2, done: 1 })
+    await ops.setState(x, 'completada'); expect(await count()).toEqual({ total: 2, done: 1 })
     await ops.updatePage(x, { title: 'X2' }); expect((await db.pages.get(x))!.done).toBe(true)
     await ops.deletePage(x); expect(await count()).toEqual({ total: 1, done: 0 })
   })

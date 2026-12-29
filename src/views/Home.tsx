@@ -2,7 +2,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { FileDown, FilePlus, FileText, Folder, FolderPlus, Globe, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { ROOT, db } from '../db'
+import { ROOT, db, type Page } from '../db'
+import { weekly } from '../lib/progress'
 import { TOOLS, useFavorites } from '../App'
 import { folderState } from '../lib/folder'
 import { syncRepo } from '../lib/sync'
@@ -25,9 +26,29 @@ function CopyReminder({ pages }: { pages: number }) {
     <button className="btn ghost" onClick={() => { localStorage.setItem('copia-pospuesta', String(Date.now() + 7 * DAY)); setOff(true) }}>Más tarde</button></p>
 }
 
+/** Objetivo semanal y páginas completadas en las últimas ocho semanas. */
+function Weekly({ pages }: { pages: Page[] }) {
+  const goal = useLiveQuery(async () => ((await db.kv.get('objetivo'))?.value as number) ?? 0)
+  if (goal === undefined) return null
+  const weeks = weekly(pages), now = weeks.at(-1)!.n, top = Math.max(goal, ...weeks.map((w) => w.n), 1), any = weeks.some((w) => w.n)
+  const save = (n: number) => db.kv.put({ key: 'objetivo', value: n })
+  const day = (t: number) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short' })
+  return (
+    <details className="weekly" open={!!goal || undefined}><summary>{goal ? now >= goal ? `Objetivo de la semana cumplido: ${now} de ${goal}` : `Esta semana: ${now} de ${goal} completadas` : 'Tu avance por semanas'}</summary>
+      <div className="weekly-in">
+        <div className="field-row"><label htmlFor="objetivo">Páginas que quiero completar cada semana</label><select id="objetivo" value={goal} onChange={(e) => save(+e.target.value)}><option value={0}>Sin objetivo</option>{[1, 2, 3, 5, 7, 10, 15, 20].map((n) => <option key={n} value={n}>{n}</option>)}</select></div>
+        {any ? <div className="bars" role="img" aria-label={`Páginas completadas por semana: ${weeks.map((w) => `${day(w.start)}, ${w.n}`).join('; ')}`}>
+          {goal > 0 && <hr style={{ bottom: `calc(20px + (100% - 42px) * ${goal / top})` }} title={`Objetivo: ${goal}`} />}
+          {weeks.map((w) => <div key={w.start}><b>{w.n || ''}</b><i style={{ height: `calc((100% - 42px) * ${w.n / top})` }} /><small>{day(w.start)}</small></div>)}</div>
+          : <p className="muted">Aquí verás cuántas páginas completas cada semana.</p>}
+      </div></details>
+  )
+}
+
 export function Home() {
   const nav = useNavigate(), favs = useFavorites()
   const due = useLiveQuery(() => db.cards.where('due').belowOrEqual(Date.now()).filter((c) => !!c.q && !!c.a).count()) ?? 0
+  const jots = useLiveQuery(() => db.jots.count()) ?? 0
   const pages = usePages(), albums = useAlbums(), placements = usePlacements(), places = usePlaces()
   const written = (pages ?? []).filter((p) => p.excerpt)
   const featured = written[Math.floor(Date.now() / 86_400_000) % (written.length || 1)] // cambia cada día
@@ -42,7 +63,8 @@ export function Home() {
     <main className="page"><div className="home">
       <section className="welcome"><h1>Tu biblioteca</h1>
         <p>{pages.length ? <><Link to="/paginas">{pages.length} páginas</Link>, <Link to="/albumes">{albums.length} álbumes</Link> y <Link to="/mapa">{places.length} lugares</Link>.</> : 'Aquí reunirás tus páginas, ordenadas por temas, conexiones y lugares.'} {pages.length < 10 && <Link to="/guia">¿Primera vez? Lee la guía de uso</Link>}</p>
-        {pages.length > 0 && <Progress done={pages.filter((p) => p.done).length} total={pages.length} to="/paginas?estado=pendiente" />}</section>
+        {pages.length > 0 && <Progress done={pages.filter((p) => p.done).length} total={pages.length} to="/paginas?estado=falta" />}</section>
+      {pages.length > 0 && <Weekly pages={pages} />}
       <CopyReminder pages={pages.length} />
       <div className="start">
         <button onClick={newPage}><FilePlus /><strong>Crear una página</strong><span>Escribe sobre cualquier tema</span></button>
@@ -67,7 +89,7 @@ export function Home() {
           <section className="box full"><h2>Explorar por álbumes</h2>
             {top.length ? <div className="chips">{top.map((a) => { const n = albumProgress(a.id, placements, pageMap); return <Link key={a.id} to={`/albumes/${a.id}`}><Folder color={a.color} />{a.title || 'Sin título'}<small className="muted" title={`${n.done} de ${n.total} completadas`}>{n.done}/{n.total}</small></Link> })}</div>
               : <p className="muted">Todavía no hay álbumes. Sirven para reunir páginas del mismo tema.</p>}</section>
-          <section className="box full tools"><h2>Herramientas</h2><div className="chips">{TOOLS.map(([to, label, I]) => <Link key={to} to={to}><I />{label}{to === '/repaso' && due > 0 && <small className="muted">{due}</small>}</Link>)}</div></section>
+          <section className="box full tools"><h2>Herramientas</h2><div className="chips">{TOOLS.map(([to, label, I]) => <Link key={to} to={to}><I />{label}{to === '/repaso' && due > 0 && <small className="muted">{due}</small>}{to === '/notas' && jots > 0 && <small className="muted">{jots}</small>}</Link>)}</div></section>
         </div>
       )}
     </div></main>

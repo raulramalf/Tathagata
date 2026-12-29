@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { BookMarked, CircleHelp, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
+import { BookMarked, CircleHelp, Images, NotebookPen, SquarePen, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
 import { albumTree, compare, useDebounced } from './hooks'
@@ -19,6 +19,8 @@ import { Present } from './views/Present'
 import { Print } from './views/Print'
 import { Import } from './views/Import'
 import { Guide } from './views/Guide'
+import { Gallery } from './views/Gallery'
+import { Jots, QuickJot } from './views/Jots'
 const Nodes = lazy(() => import('./views/Nodes').then((m) => ({ default: m.Nodes })))
 const MapView = lazy(() => import('./views/MapView').then((m) => ({ default: m.MapView })))
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
@@ -90,7 +92,7 @@ function Search() {
 }
 
 const NAV = [['/', 'Portada', House], ['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe], ['/tiempo', 'Tiempo', History]] as const
-export const TOOLS = [['/guia', 'Guía de uso', CircleHelp], ['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
+export const TOOLS = [['/guia', 'Guía de uso', CircleHelp], ['/notas', 'Notas rápidas', NotebookPen], ['/galeria', 'Galería', Images], ['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
 
 /** Páginas y álbumes fijados. */
 export function useFavorites() {
@@ -105,6 +107,15 @@ function Shell() {
   const favs = useFavorites()
   const nav = useNavigate()
   const { pathname } = useLocation()
+  const [jot, setJot] = useState(false), jots = useLiveQuery(() => db.jots.count()) ?? 0
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'n' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || document.querySelector('dialog[open]') || (e.target as HTMLElement).closest?.('input, textarea, select, [contenteditable=true]')) return
+      e.preventDefault(); setJot(true)
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [])
   const create = async () => nav(`/paginas/${await createPage()}?editar`)
   const random = async () => {
     const ids = (await db.pages.toCollection().primaryKeys()).filter((id) => !pathname.endsWith(id))
@@ -116,6 +127,7 @@ function Shell() {
         <Link to="/" className="brand" aria-label="Tathagata, portada"><img src="/icon.svg" alt="" /><span><b>Tathagata</b></span></Link>
         <Search />
         <button className="btn primary" onClick={create} aria-label="Crear página"><FilePlus /><span>Crear página</span></button>
+        <button className="icon" aria-label="Nota rápida" title="Nota rápida (N)" onClick={() => setJot(true)}><SquarePen /></button>
         <Link to="/guia" className="icon help" aria-label="Guía de uso" title="Guía de uso"><CircleHelp /></Link>
         <Link to="/ajustes" className="icon" aria-label="Ajustes y copias" title="Ajustes y copias"><Gear /></Link>
       </header>
@@ -127,7 +139,7 @@ function Shell() {
           </ul></nav>
           {favs.length > 0 && <nav aria-label="Favoritos"><h2><Star />Favoritos</h2><ul>{favs.slice(0, 12).map((f) => <li key={f.kind + f.id}><NavLink to={f.to} end>{f.kind === 'album' ? <Folder /> : <FileText />}<span className="cut">{f.title}</span></NavLink></li>)}</ul></nav>}
           <div id="side-slot" />
-          <nav aria-label="Herramientas"><h2>Herramientas</h2><ul>{TOOLS.map(([to, label, I]) => <li key={to}><NavLink to={to}><I />{label}</NavLink></li>)}</ul></nav>
+          <nav aria-label="Herramientas"><h2>Herramientas</h2><ul>{TOOLS.map(([to, label, I]) => <li key={to}><NavLink to={to}><I />{label}{to === '/notas' && jots > 0 && <small className="count">{jots}</small>}</NavLink></li>)}</ul></nav>
         </div>
         <Guard key={pathname.split('/')[1]}><Suspense fallback={<main className="page" />}><Routes>
           <Route path="/" element={<Home />} />
@@ -144,12 +156,15 @@ function Shell() {
           <Route path="/traer" element={<Import />} />
           <Route path="/presentar/:kind/:id" element={<Present />} />
           <Route path="/imprimir/:kind/:id" element={<Print />} />
+          <Route path="/galeria" element={<Gallery />} />
+          <Route path="/notas" element={<Jots />} />
           <Route path="/guia" element={<Guide />} />
           <Route path="/ajustes" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Suspense></Guard>
       </div>
       <nav className="bottom" aria-label="Secciones">{NAV.map(([to, label, I]) => <NavLink key={to} to={to} end={to === '/'}><I /><span>{label}</span></NavLink>)}</nav>
+      {jot && <QuickJot onClose={() => setJot(false)} />}
     </>
   )
 }

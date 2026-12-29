@@ -2,7 +2,7 @@ import { ROOT } from '../db'
 import { usedImages, linkedPages } from './text'
 
 /** Tablas que viajan entre dispositivos. `contents` va unida a su página. */
-export const SYNCED = ['pages', 'albums', 'placements', 'tags', 'relations', 'relationTypes', 'links', 'places', 'placeRefs', 'templates', 'views', 'positions', 'sources', 'cards'] as const
+export const SYNCED = ['pages', 'albums', 'placements', 'tags', 'relations', 'relationTypes', 'links', 'places', 'placeRefs', 'templates', 'views', 'positions', 'sources', 'cards', 'routes', 'overlays', 'jots', 'pageTypes'] as const
 export type Data = Record<string, Record<string, any>>
 /** Resumen de cada elemento en la última sincronización: `tabla/id` → huella. */
 export type Base = Record<string, string>
@@ -75,5 +75,6 @@ export function imagesOf(d: Data) {
   const out = new Set<string>()
   for (const id in d.pages) { const p = d.pages[id]; usedImages(p.doc).forEach((i) => out.add(i)); if (p.page.coverId) out.add(p.page.coverId) }
   for (const id in d.albums) if (d.albums[id].coverId) out.add(d.albums[id].coverId)
+  for (const id in d.overlays ?? {}) out.add(d.overlays[id].imageId)
   return out
 }

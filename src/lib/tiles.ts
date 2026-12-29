@@ -214,3 +214,46 @@ export class TileLayer {
     }
   }
 }
+
+const DIV = 24
+const pictures = new Map<string, { img?: ImageBitmap; tex?: WebGLTexture }>()
+/**
+ * Dibuja una imagen curvada sobre el mapa. `where` da la posición en pantalla de cada punto de la imagen,
+ * o nada si queda al otro lado del globo.
+ */
+export function drawPicture(g: CanvasRenderingContext2D, v: View, id: string, load: () => Promise<Blob | undefined>, alpha: number, where: (u: number, w: number) => Pt | null, onReady: () => void) {
+  let p = pictures.get(id)
+  if (!p) {
+    const made: { img?: ImageBitmap; tex?: WebGLTexture } = p = {}
+    pictures.set(id, made)
+    load().then(async (blob) => {
+      if (!blob) return
+      const full = await createImageBitmap(blob), k = Math.min(1, 4096 / Math.max(full.width, full.height))
+      made.img = k < 1 ? await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: 'high' }) : full
+      onReady()
+    }).catch(() => {})
+  }
+  const warp = shared ??= new Warp()
+  if (!p.img || !warp.gl || alpha <= 0) return
+  const grid: (Pt | null)[] = []
+  for (let j = 0; j <= DIV; j++) for (let i = 0; i <= DIV; i++) grid.push(where(i / DIV, j / DIV))
+  const mesh: number[] = [], far = v.flat ? Math.PI * v.k : Infinity
+  for (let j = 0; j < DIV; j++) for (let i = 0; i < DIV; i++) {
+    const o = j * (DIV + 1) + i, q = [o, o + 1, o + DIV + 1, o + DIV + 2], s = q.map((n) => grid[n])
+    // En el plano, un cuadro que salta de un borde al otro cruzaría todo el mapa.
+    if (s.some((x) => !x) || Math.max(...s.map((x) => x![0])) - Math.min(...s.map((x) => x![0])) > far) continue
+    for (const n of [0, 1, 2, 1, 3, 2]) { const [x, y] = s[n]!; mesh.push((x / v.w) * 2 - 1, 1 - (y / v.h) * 2, (i + (n % 2)) / DIV, (j + (n >> 1)) / DIV) }
+  }
+  if (!mesh.length) return
+  warp.start(Math.round(v.w * v.dpr), Math.round(v.h * v.dpr))
+  warp.draw((p.tex ??= warp.texture(p.img)), mesh)
+  g.globalAlpha = alpha
+  g.drawImage(warp.canvas, 0, 0, v.w, v.h)
+  g.globalAlpha = 1
+}
+export function dropPicture(id: string) {
+  const p = pictures.get(id)
+  if (p?.tex) shared?.gl?.deleteTexture(p.tex)
+  p?.img?.close()
+  pictures.delete(id)
+}

@@ -14,7 +14,7 @@ const API = 'https://api.github.com'
 export interface SyncConfig { repo: string; token: string }
 export interface SyncStatus { state: 'apagada' | 'lista' | 'trabajando' | 'error'; text: string; at?: number }
 type Meta = Omit<StoredImage, 'blob'>
-interface Remote { format: 'tathagata-sync'; version: 1; data: Data; images: Record<string, Meta> }
+interface Remote { format: 'tathagata-sync'; version: 1 | 2; data: Data; images: Record<string, Meta> }
 
 let status: SyncStatus = { state: 'apagada', text: '' }
 export const syncStatus = () => status
@@ -73,11 +73,11 @@ async function readRemote(c: SyncConfig) {
   const tree = (await gh(c, `/git/trees/${head}?recursive=1`)).tree as { path: string; type: string; sha: string; mode: string }[]
   const files = new Map(tree.filter((x) => x.type === 'blob').map((x) => [x.path, x]))
   const dump = files.get('datos.json')
-  let remote: Remote = { format: 'tathagata-sync', version: 1, data: {}, images: {} }
+  let remote: Remote = { format: 'tathagata-sync', version: 2, data: {}, images: {} }
   if (dump) {
     remote = JSON.parse(await ((await gh(c, `/git/blobs/${dump.sha}`, {}, true)) as Blob).text())
     if (remote.format !== 'tathagata-sync') throw new Error('Ese repositorio contiene otra cosa. Usa uno vacío y solo para la biblioteca.')
-    if (remote.version > 1) throw new Error('Otro dispositivo usa una versión más nueva. Recarga la aplicación para actualizarla.')
+    if (remote.version > 2) throw new Error('Otro dispositivo usa una versión más nueva. Recarga la aplicación para actualizarla.')
   }
   return { branch, head, files, remote }
 }
@@ -113,7 +113,7 @@ async function once(c: SyncConfig) {
   // Se envía primero: si otro dispositivo se ha adelantado, GitHub lo rechaza y se empieza de nuevo sin haber tocado nada aquí.
   const next = { data, images }
   if (print(next) !== print({ data: remote.data, images: remote.images })) {
-    const blob = new Blob([JSON.stringify({ format: 'tathagata-sync', version: 1, ...next } satisfies Remote)])
+    const blob = new Blob([JSON.stringify({ format: 'tathagata-sync', version: 2, ...next } satisfies Remote)])
     if (blob.size > 70e6) throw new Error('El texto de la biblioteca es demasiado grande para sincronizarlo por GitHub.')
     const { sha } = await gh(c, '/git/blobs', post({ content: await base64(blob), encoding: 'base64' }))
     const other = [...files.values()].filter((f) => f.path !== 'datos.json' && !f.path.startsWith('archivos/')).map(({ path, mode, sha: s }) => ({ path, mode, type: 'blob', sha: s }))

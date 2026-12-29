@@ -94,3 +94,21 @@ export function busiest(spans: Span[]) {
   for (const [y] of spans) { const n = spans.filter(([a, b]) => a <= y && b >= y).length; if (n > most) { most = n; best = y } }
   return best
 }
+
+/** Ritmo para reproducir la historia: los siglos vacíos pasan deprisa y los llenos, despacio. */
+export function pace(spans: Span[]) {
+  const stops = [...new Set(spans.flatMap(([a, b]) => [axis(a), axis(b) + 1]))].sort((a, b) => a - b), at = [0]
+  for (let i = 1; i < stops.length; i++) at.push(at[i - 1] + Math.sqrt(stops[i] - stops[i - 1]))
+  const total = at.at(-1) || 1, between = (x: number, from: number[], to: number[]) => {
+    const i = Math.min(from.length - 1, Math.max(1, from.findIndex((v) => v >= x)))
+    return from.length < 2 ? to[0] ?? 0 : to[i - 1] + ((x - from[i - 1]) / (from[i] - from[i - 1])) * (to[i] - to[i - 1])
+  }
+  const last = stops.at(-1) ?? 0
+  return {
+    /** Momento de la reproducción, de 0 a 1, que corresponde a un año. */
+    when: (year: number) => { const x = axis(year); return x <= stops[0] ? 0 : x >= last ? 1 : between(x, stops, at) / total },
+    year: (t: number) => fromAxis(Math.floor(t >= 1 ? last - 1 : between(Math.max(0, t) * total, at, stops))),
+    /** Segundos que dura a velocidad normal. */
+    seconds: Math.max(12, Math.min(90, stops.length * 1.6)),
+  }
+}

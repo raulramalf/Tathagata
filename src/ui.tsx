@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Circle, CircleCheck, Bookmark, FileText, Folder, Plus, Star, Trash2, X } from 'lucide-react'
-import { COLORS, db, type Kind, type SavedView } from './db'
+import { Circle, CircleCheck, CircleDot, Bookmark, FileText, Folder, Plus, Star, Trash2, X } from 'lucide-react'
+import { COLORS, db, type Kind, type SavedView, type Page } from './db'
 import { albumTree, compare, useAlbums, useDebounced, useImage, usePages, usePlacements, useTags, type Filter } from './hooks'
-import { createAlbum, createPage, ensureTag, storeImage, uid } from './lib/ops'
+import { createAlbum, createPage, ensureTag, storeImage, uid, STATES, setState, stateOf, type State } from './lib/ops'
 import { matchRank, normalize } from './lib/text'
 
 export const fail = (e: unknown) => alert(e instanceof Error ? e.message : String(e))
@@ -13,11 +13,20 @@ export const fail = (e: unknown) => alert(e instanceof Error ? e.message : Strin
 /** Texto con las palabras buscadas señaladas. */
 export const Marked = ({ parts }: { parts: { t: string; hit: boolean }[] }) => <>{parts.map((p, i) => (p.hit ? <mark key={i}>{p.t}</mark> : p.t))}</>
 
-export const Status = ({ done }: { done?: boolean }) => <span className={done ? 'status done' : 'status'}>{done ? <CircleCheck /> : <Circle />}{done ? 'Completada' : 'Pendiente'}</span>
+const STATE_ICON = { pendiente: Circle, proceso: CircleDot, completada: CircleCheck }
+export function Status({ page }: { page: Pick<Page, 'done' | 'doing'> }) {
+  const s = stateOf(page), I = STATE_ICON[s]
+  return <span className={`status ${s}`}><I />{STATES.find(([k]) => k === s)![1]}</span>
+}
+/** Estado de la página, que se cambia en el sitio. */
+export function StatePick({ page }: { page: Page }) {
+  const s = stateOf(page), I = STATE_ICON[s]
+  return <label className={`status state ${s}`} title="Cambiar el estado"><I /><select value={s} aria-label="Estado de la página" onChange={(e) => setState(page.id, e.target.value as State)}>{STATES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+}
 
 /** Contador de páginas completadas, con enlace a las que faltan. */
 export const Progress = ({ done, total, to }: { done: number; total: number; to: string }) => <span className="progress"><progress value={done} max={total} aria-label="Páginas completadas" /><strong>{done} de {total}</strong> {total === 1 ? 'completada' : 'completadas'}
-  {done < total && <Link to={to}>Ver pendientes</Link>}</span>
+  {done < total && <Link to={to}>Ver las que faltan</Link>}</span>
 
 export function FavButton({ on, onChange }: { on: boolean; onChange: (on: boolean) => unknown }) {
   return <button className={on ? 'icon fav on' : 'icon fav'} aria-pressed={on} aria-label={on ? 'Quitar de favoritos' : 'Añadir a favoritos'} title={on ? 'Quitar de favoritos' : 'Añadir a favoritos'} onClick={() => onChange(!on)}><Star /></button>

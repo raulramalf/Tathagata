@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ROOT, TEMPLATES, db, type Album, type Kind, type Placement } from './db'
+import { PAGE_TYPES, ROOT, TEMPLATES, db, type Album, type Kind, type Placement } from './db'
 import { pagesInAlbum } from './lib/ops'
 
 const byTitle = new Intl.Collator('es', { sensitivity: 'base', numeric: true })
@@ -16,6 +16,13 @@ export const useTemplates = () => {
   const own = useLiveQuery(() => db.templates.toArray())
   return useMemo(() => [...TEMPLATES, ...(own ?? [])], [own])
 }
+
+/** Tipos propios y de serie; uno propio con el mismo identificador sustituye al de serie. */
+export const usePageTypes = () => {
+  const own = useLiveQuery(() => db.pageTypes.toArray())
+  return useMemo(() => [...PAGE_TYPES.map((t) => own?.find((o) => o.id === t.id) ?? t), ...(own ?? []).filter((o) => !PAGE_TYPES.some((t) => t.id === o.id))], [own])
+}
+export const useRoutes = () => useLiveQuery(async () => (await db.routes.toArray()).sort((a, b) => compare(a.name, b.name)))
 
 export interface Filter { albumId: string; tagIds: string[] }
 export const NO_FILTER: Filter = { albumId: '', tagIds: [] }

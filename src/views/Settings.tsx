@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Download, FolderSync, RefreshCw, Trash2, Upload } from 'lucide-react'
-import { DEFAULT_RELATIONS, db } from '../db'
-import { useRelationTypes, useTags } from '../hooks'
+import { Download, FolderSync, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { DEFAULT_RELATIONS, PAGE_TYPES, db, type PageType } from '../db'
+import { usePageTypes, useRelationTypes, useTags } from '../hooks'
 import { exportLibrary, importLibrary } from '../lib/backup'
 import { articlesMissing, demoCount, loadArticles, removeDemo } from '../lib/demo'
 import { WORLD, loadWorld, worldMissing } from '../lib/world'
-import { deleteTag } from '../lib/ops'
+import { deleteTag, uid } from '../lib/ops'
 import { chooseFolder, folderState, folderSupported, forgetFolder, markCopied, resumeFolder, type FolderState } from '../lib/folder'
 import { connect, disconnect, onSync, syncNow, syncRepo, syncStatus } from '../lib/sync'
 import { Field, LiveText, fail } from '../ui'
@@ -57,7 +57,9 @@ function Devices() {
   )
 }
 
+const saveType = ({ builtin: _, ...t }: PageType) => db.pageTypes.put(t)
 export function Settings() {
+  const pageTypes = usePageTypes()
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
   const [theme, setTheme] = useState(localStorage.getItem('tema') ?? '')
@@ -121,6 +123,17 @@ export function Settings() {
           <LiveText value={t.name} aria-label="Nombre de la etiqueta" onSave={(name) => name.trim() && db.tags.update(t.id, { name: name.trim() })} />
           <button className="icon" aria-label={`Eliminar ${t.name}`} onClick={() => confirm(`¿Quitar la etiqueta «${t.name}» de todas las páginas?`) && deleteTag(t.id)}><Trash2 /></button></div>)}
         {!tags.length && <p className="muted">Las etiquetas se crean al editar una página.</p>}</section>
+      <section className="set"><h2>Tipos de página</h2>
+        <p>Al elegir un tipo en «Editar», la página propone estos datos. Sepáralos con comas. Los cambios no tocan las páginas que ya tienes.</p>
+        {pageTypes.map((t) => <div className="row fact type-row" key={t.id}>
+          <LiveText value={t.name} aria-label="Nombre del tipo" onSave={(name) => name.trim() && saveType({ ...t, name: name.trim() })} />
+          <LiveText value={t.fields.join(', ')} aria-label={`Datos de ${t.name}`} onSave={(text) => saveType({ ...t, fields: [...new Set(text.split(',').map((x) => x.trim()).filter(Boolean))] })} />
+          {!PAGE_TYPES.some((d) => d.id === t.id) && <button className="icon" aria-label={`Eliminar ${t.name}`} onClick={async () => {
+            const n = await db.pages.filter((p) => p.typeId === t.id).count()
+            if (!confirm(`¿Eliminar el tipo «${t.name}»?${n ? ` ${n === 1 ? 'Una página lo usa' : `${n} páginas lo usan`}: se quedará sin tipo, pero conservará sus datos.` : ''}`)) return
+            await db.transaction('rw', db.pages, db.pageTypes, async () => { await db.pages.filter((p) => p.typeId === t.id).modify((p) => { delete p.typeId }); await db.pageTypes.delete(t.id) })
+          }}><Trash2 /></button>}</div>)}
+        <button className="btn" onClick={() => db.pageTypes.add({ id: uid(), name: 'Tipo nuevo', fields: [] })}><Plus />Añadir un tipo</button></section>
       <section className="set"><h2>Categorías de relación</h2>
         {types.map((t) => <div className="row fact" key={t.id}><input type="color" value={t.color} aria-label={`Color de ${t.name}`} onChange={(e) => db.relationTypes.update(t.id, { color: e.target.value })} />
           <LiveText value={t.name} aria-label="Nombre de la categoría" onSave={(name) => name.trim() && db.relationTypes.update(t.id, { name: name.trim() })} />

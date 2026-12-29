@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
-import { COLORS, ROOT, db, type Album, type Kind, type Page, type Place, type Placement, type Relation, type Trash } from '../db'
+import { COLORS, ROOT, db, type Album, type Kind, type Page, type PageType, type Place, type Placement, type Relation, type Trash } from '../db'
 import { linkedPages, normalize, plainText, usedImages } from './text'
 
 export const uid = () => crypto.randomUUID()
@@ -48,7 +48,15 @@ export const updatePage = (id: string, changes: Partial<Page>, keep = true) => d
   return db.pages.update(id, { ...changes, updatedAt: Date.now() })
 })
 /** Fijar no es editar: no cambia la fecha de modificación. */
-export const setDone = (id: string, done: boolean) => db.pages.update(id, { done })
+export type State = 'pendiente' | 'proceso' | 'completada'
+export const STATES: [State, string][] = [['pendiente', 'Pendiente'], ['proceso', 'En proceso'], ['completada', 'Completada']]
+export const stateOf = (p: Pick<Page, 'done' | 'doing'>): State => (p.done ? 'completada' : p.doing ? 'proceso' : 'pendiente')
+export const setState = (ids: string | string[], state: State) => db.pages.where('id').anyOf(ids).modify((p) => {
+  const was = p.done
+  p.done = state === 'completada'; p.doing = state === 'proceso'
+  if (!p.done) delete p.doneAt
+  else if (!was) p.doneAt = Date.now()
+})
 /** Páginas de un álbum y sus subálbumes, y cuántas están completadas. Cada página cuenta una vez. */
 export function albumProgress(albumId: string, placements: Placement[], pages: Map<string, Page>) {
   const list = [...pagesInAlbum(albumId, placements)].flatMap((id) => pages.get(id) ?? [])
@@ -232,6 +240,56 @@ export async function ensureTag(name: string) {
   return id
 }
 
+/** Aplica un tipo: añade los datos que le faltan a la página sin tocar los que ya tiene. */
+export function typeFields(page: Pick<Page, 'fields'>, before: PageType | undefined, type: PageType | undefined): Page['fields'] {
+  // Los datos vacíos que propuso el tipo anterior sobran al cambiarlo.
+  const kept = page.fields.filter((f) => f.value.trim() || !before?.fields.includes(f.name) || type?.fields.includes(f.name))
+  const has = new Set(kept.map((f) => normalize(f.name.trim())))
+  return [...kept, ...(type?.fields ?? []).filter((n) => !has.has(normalize(n))).map((name) => ({ name, value: '' }))]
+}
+
+/* ---------- Cambios en grupo ---------- */
+
+export const tagPages = (ids: string[], tagId: string, on: boolean) => db.pages.where('id').anyOf(ids).modify((p) => {
+  const rest = p.tagIds.filter((t) => t !== tagId)
+  if (on === p.tagIds.includes(tagId)) return
+  p.tagIds = on ? [...rest, tagId] : rest
+  p.updatedAt = Date.now()
+})
+export const placePages = (albumId: string, ids: string[]) => db.transaction('rw', db.placements, async () => { for (const id of ids) await place(albumId, 'page', id) })
+export const typePages = (ids: string[], typeId: string | undefined, types: PageType[]) => db.transaction('rw', db.pages, async () => {
+  for (const p of await db.pages.where('id').anyOf(ids).toArray()) {
+    const find = (id?: string) => types.find((t) => t.id === id)
+    await db.pages.update(p.id, { typeId, fields: typeFields(p, find(p.typeId), find(typeId)), updatedAt: Date.now() })
+  }
+})
+
+/* ---------- Notas rápidas ---------- */
+
+export const addJot = (text: string) => { const now = Date.now(); return db.jots.add({ id: uid(), text: text.trim(), createdAt: now, updatedAt: now }) }
+const paragraphs = (text: string): JSONContent[] => text.split(/\n+/).filter((l) => l.trim()).map((l) => ({ type: 'paragraph', content: [{ type: 'text', text: l.trim() }] }))
+/** La primera línea da el título, si es corta; el resto pasa al texto. */
+export async function jotToPage(id: string) {
+  return db.transaction('rw', [db.jots, db.pages, db.contents, db.links, db.placements, db.versions], async () => {
+    const jot = await db.jots.get(id)
+    if (!jot) return
+    const [first, ...rest] = jot.text.split('\n'), short = first.length <= 80
+    const body = paragraphs(short ? rest.join('\n') : jot.text)
+    const page = await createPage({ title: short ? first.trim() : `${first.slice(0, 60).replace(/\s+\S*$/, '')}…` }, undefined, body.length ? { type: 'doc', content: body } : EMPTY_DOC)
+    await db.jots.delete(id)
+    return page
+  })
+}
+export async function jotIntoPage(id: string, pageId: string) {
+  await db.transaction('rw', [db.jots, db.pages, db.contents, db.links, db.versions], async () => {
+    const [jot, content] = await Promise.all([db.jots.get(id), db.contents.get(pageId)])
+    if (!jot || !content) return
+    const old = (content.doc.content ?? []).filter((n, i, all) => !(i === all.length - 1 && n.type === 'paragraph' && !n.content?.length))
+    await saveContent(pageId, { type: 'doc', content: [...old, ...paragraphs(jot.text)] })
+    await db.jots.delete(id)
+  })
+}
+
 export async function deleteTag(id: string) {
   await db.transaction('rw', db.tags, db.pages, async () => {
     await db.tags.delete(id)
@@ -290,7 +348,7 @@ export async function storeMedia(file: File) {
 
 /** Borra imágenes que ya no usa nadie. Respeta las recientes por si se deshace un cambio. */
 export async function collectImages(minAge = 24 * 3600_000) {
-  return db.transaction('rw', [db.images, db.pages, db.albums, db.contents, db.trash, db.versions], async () => {
+  return db.transaction('rw', [db.images, db.pages, db.albums, db.contents, db.trash, db.versions, db.overlays], async () => {
     const used = new Set<string>()
     // Lo que se puede recuperar también conserva sus imágenes.
     await db.versions.each((v) => { usedImages(v.doc).forEach((i) => used.add(i)); if (v.page.coverId) used.add(v.page.coverId) })
@@ -301,6 +359,7 @@ export async function collectImages(minAge = 24 * 3600_000) {
     await db.contents.each((c) => usedImages(c.doc).forEach((i) => used.add(i)))
     await db.pages.each((p) => { if (p.coverId) used.add(p.coverId) })
     await db.albums.each((a) => { if (a.coverId) used.add(a.coverId) })
+    await db.overlays.each((o) => { used.add(o.imageId) })
     const limit = Date.now() - minAge
     return db.images.filter((i) => !used.has(i.id) && i.createdAt <= limit).delete()
   })

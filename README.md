@@ -39,7 +39,10 @@ Usa siempre la dirección principal del proyecto: las direcciones de vista previ
 | `src/lib/backup.ts`, `folder.ts` | Exportación, importación y copia en carpeta |
 | `src/lib/safety.ts` | Papelera y versiones |
 | `src/lib/merge.ts`, `sync.ts` | Unión de bibliotecas y sincronización por GitHub |
-| `src/lib/when.ts` | Lectura de fechas y épocas |
+| `src/lib/when.ts` | Lectura de fechas y épocas, y ritmo de la reproducción |
+| `src/lib/mentions.ts` | Menciones sin enlazar |
+| `src/lib/overlays.ts`, `src/views/MapExtras.tsx` | Mapas antiguos y rutas |
+| `src/lib/share.ts` | Álbum en un único archivo HTML |
 | `src/lib/convert.ts`, `wikipedia.ts`, `importers.ts` | Contenido ajeno: HTML, Wikipedia, Word y Markdown |
 | `src/views/` | La portada, las secciones, las herramientas y los ajustes |
 | `src/views/Guide.tsx` | Guía de uso: actualízala al cambiar botones o funciones |

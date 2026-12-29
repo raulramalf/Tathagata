@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { geoArea, geoCentroid, geoContains, geoDistance, geoGraticule, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
-import { busiest, placeSpans, axis, fromAxis, yearLabel } from '../lib/when'
+import { busiest, pace, placeSpans, axis, fromAxis, yearLabel } from '../lib/when'
 import { WhenInput } from './Timeline'
 import { feature } from 'topojson-client'
 import type { Topology } from 'topojson-specification'
 import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson'
-import { FileText, Folder, Globe, Hand, History, Landmark, Map as MapIcon, MapPin, Minus, Mountain, Palette, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
+import { FileText, Folder, Globe, Hand, History, Landmark, Pause, Play, Map as MapIcon, MapPin, Minus, Mountain, Palette, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
 import url110 from 'world-atlas/countries-110m.json?url'
 import url50 from 'world-atlas/countries-50m.json?url'
 import url10 from 'world-atlas/countries-10m.json?url'
@@ -15,13 +15,15 @@ import urlCities from '../geo/cities.json?url'
 import urlTowns from '../geo/towns.json?url'
 import population from '../geo/population.json'
 import namesEs from '../geo/countries-es.json'
-import { COLORS, db, type DeckChoice, type Place, type Ring, type Scale } from '../db'
-import { NO_FILTER, compare, pageFilter, useAlbums, useMedia, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
-import { descendantAlbums, deletePlace, linkPlace, savePlace, stylePlace, uid, type ZoneLook } from '../lib/ops'
+import { COLORS, db, type DeckChoice, type Overlay, type Place, type Ring, type Route, type Scale } from '../db'
+import { NO_FILTER, compare, pageFilter, useRoutes, useAlbums, useMedia, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
+import { descendantAlbums, deletePlace, linkPlace, savePlace, storeImage, stylePlace, uid, type ZoneLook } from '../lib/ops'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
 import { normalize } from '../lib/text'
-import { RELIEF_LEGEND, SOURCES, TileLayer, tileZoom, type Layer } from '../lib/tiles'
+import { RELIEF_LEGEND, SOURCES, TileLayer, drawPicture, tileZoom, type Layer } from '../lib/tiles'
+import { dragCorner, moveCorners, spread, startCorners } from '../lib/overlays'
+import { OverlayList, RouteCard, RouteList, Tour, addStop, dropLast, placed } from './MapExtras'
 import { SitePeek } from '../SitePeek'
 import { loadNature, loadRegions, regionAt, regionRings, type Nature, type Region } from '../lib/regions'
 import { outline, searchOnline, sitesAround, type Guest, type Site } from '../lib/sites'
@@ -35,15 +37,15 @@ import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number; pop?: number; density?: number }
 type City = [name: string, lon: number, lat: number, pop: number, cc: string, original?: string]
 interface Cam { lon: number; lat: number; k: number }
-interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; base: Base; detail: boolean; regions: boolean; nature: boolean; sites: boolean; cam: Cam
+interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; base: Base; detail: boolean; regions: boolean; nature: boolean; sites: boolean; routes: boolean; cam: Cam
   /** Año mostrado (sin valor, todas las épocas) y si se ven los lugares sin fecha. */
   year?: number; undated: boolean }
 type Base = 'mapa' | 'satelite' | 'relieve' | 'poblacion'
-type Tool = 'explorar' | 'punto' | 'zona' | 'paises'
+type Tool = 'explorar' | 'punto' | 'zona' | 'paises' | 'ruta' | 'imagen'
 type Draft = Omit<Place, 'createdAt' | 'updatedAt'>
 /** Se abre en satélite, o en la última vista que se haya elegido. */
 const savedBase = (): Base => { const b = localStorage.getItem('mapa-vista') as Base | null; return b && ['mapa', 'satelite', 'relieve', 'poblacion'].includes(b) ? b : 'satelite' }
-const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: savedBase(), detail: true, regions: true, nature: true, sites: true, undated: true, cam: { lon: 60, lat: 25, k: 0 } }
+const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: savedBase(), detail: true, regions: true, nature: true, sites: true, routes: true, undated: true, cam: { lon: 60, lat: 25, k: 0 } }
 const MAX = 40_000_000
 const BASES: [Base, string][] = [['mapa', 'Mapa'], ['satelite', 'Satélite'], ['relieve', 'Relieve'], ['poblacion', 'Población']]
 /** Habitantes por km²: límite superior de cada tramo y su color. */
@@ -102,6 +104,12 @@ export function MapView() {
   const [online, setOnline] = useState<{ q: string; list?: Guest[]; error?: string } | null>(null)
   const [unit, setUnit] = useState<'pais' | 'region' | 'provincia'>('pais')
   const [offline, setOffline] = useState(false)
+  const routes = useRoutes() ?? [], overlays = useLiveQuery(async () => (await db.overlays.toArray()).sort((a, b) => a.createdAt - b.createdAt)) ?? []
+  const [routeId, setRouteId] = useState(''), [tour, setTour] = useState(-1)
+  /** Mapa antiguo que se está colocando; se guarda al terminar. */
+  const [placing, setPlacing] = useState<Overlay | null>(null), [keep, setKeep] = useState(true)
+  const grip = useRef<{ i: number; last: Pt } | null>(null)
+  const [playing, setPlaying] = useState(false), [speed, setSpeed] = useState(1)
   const [credits, setCredits] = useState<Layer[]>([])
   const set = (x: Partial<Config>) => setC((o) => ({ ...o, ...x }))
   useEffect(() => { memory = c }, [c])
@@ -117,6 +125,23 @@ export function MapView() {
     return (places ?? []).filter((p) => ids.has(p.id))
   }, [places, pages, placements, refs, c.filter])
   const visible = useMemo(() => (c.year === undefined ? filtered : filtered.filter((p) => { const s = spans.get(p.id); return s ? s[0] <= c.year! && s[1] >= c.year! : c.undated })), [filtered, spans, c.year, c.undated])
+
+  // Reproducir la historia: el año avanza solo hasta el final.
+  const year = useRef(c.year)
+  year.current = c.year
+  useEffect(() => {
+    if (!playing || year.current === undefined || !spans.size) return
+    const p = pace([...spans.values()])
+    let t = p.when(year.current), last = performance.now(), shown = 0, id = 0
+    if (t >= 0.999 || year.current >= p.year(1)) t = 0
+    const go = (now: number) => {
+      t = Math.min(1, t + ((now - last) / 1000 / p.seconds) * speed); last = now
+      if (now - shown > 70 || t >= 1) { shown = now; set({ year: p.year(t) }) }
+      if (t >= 1) setPlaying(false); else id = requestAnimationFrame(go)
+    }
+    id = requestAnimationFrame(go)
+    return () => cancelAnimationFrame(id)
+  }, [playing, speed, spans])
 
   /* ---------- Lienzo ---------- */
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -220,6 +245,15 @@ export function MapView() {
     } else if (failing.current) { failing.current = false; setOffline(false) }
     if (use !== crediting.current) { crediting.current = use; setCredits(use ? [use] : []) }
 
+    /* Mapas antiguos: sobre el fondo y bajo los lugares. */
+    const inFront = (p: Pt) => c.flat || geoDistance(here, p) < Math.PI / 2 - 0.01
+    for (const o of overlays) {
+      const x = placing?.id === o.id ? placing : o
+      if (!x.visible) continue
+      const on = spread(x.corners)
+      drawPicture(g, view, x.imageId, async () => (await db.images.get(x.imageId))?.blob, x.alpha, (u, v) => { const p = on(u, v); return inFront(p) ? proj(p) as Pt : null }, () => redraw())
+    }
+
     const regionsOn = c.regions && geo.regions && zoom > 3.5 && use !== 'calles' && !(rough && zoom < 8)
     const shown = regionsOn ? geo.regions!.filter((x) => x.size * k > 14 && near(x.center, x.radius)) : []
     if (shown.length) {
@@ -242,6 +276,16 @@ export function MapView() {
     if (editing) paint(editing, true)
     if (guest?.rings) for (const r of guest.rings) { fill(ringToPolygon(r), '#2b5bd7', 0.14); g.setLineDash([7, 4]); line('#2b5bd7', 2.2); g.setLineDash([]) }
 
+    /* Rutas: caminos más cortos entre paradas, numeradas en la que se está viendo. */
+    const legs = (r: Route) => placed(r, whereIs)
+    if (c.routes || routeId) for (const r of routes) {
+      const on = r.id === routeId, stops = legs(r)
+      if ((!on && !c.routes) || stops.length < 2) continue
+      g.lineJoin = g.lineCap = 'round'
+      g.beginPath(); path2({ type: 'LineString', coordinates: stops.map((s) => s.point) } as any); line(sat ? '#10151f99' : '#ffffffcc', on ? 7 : 4.5); line(r.color, on ? 3.5 : 2)
+      g.lineCap = 'butt'
+    }
+
     /* Rótulos: se descartan los que se solaparían. */
     const boxes: [number, number, number, number][] = []
     const label = (text: string, x: number, y: number, font: string, color: string, force = false) => {
@@ -254,6 +298,16 @@ export function MapView() {
     }
     const at = (p: Pt) => { if (!near(p)) return null; const s = proj(p); return s && s[0] > 0 && s[1] > 0 && s[0] < w && s[1] < h ? s : null }
     const family = FONT
+    const badges: Pt[] = []
+    const walk = routes.find((r) => r.id === routeId)
+    if (walk) legs(walk).forEach((x, i) => {
+      const s = at(x.point), now = tour === i, r = now ? 14 : 11
+      if (!s) return
+      g.beginPath(); g.arc(s[0], s[1], r, 0, 7); g.fillStyle = now ? walk.color : sat ? '#10151f' : col.bg; g.fill(); line(now ? '#ffffff' : walk.color, 2.5)
+      g.font = `600 ${now ? 14 : 12}px ${family}`; g.textAlign = 'center'; g.fillStyle = now ? '#ffffff' : col.ink; g.fillText(String(i + 1), s[0], s[1] + 4.5)
+      boxes.push([s[0] - r, s[1] - r, s[0] + r, s[1] + r]); badges.push([s[0], s[1]])
+      label(x.name, s[0], s[1] - r - 7, `700 14px ${family}`, col.ink, now)
+    })
     for (const p of [...visible].sort((a, b) => +found.includes(b.id) - +found.includes(a.id))) {
       if (p.id === editing?.id) continue
       const on = found.includes(p.id)
@@ -293,6 +347,7 @@ export function MapView() {
         if (!s) continue
         n++
         near2.current.push([s[0], s[1], townGuest(t)])
+        if (badges.some((b) => Math.hypot(b[0] - s[0], b[1] - s[1]) < 15)) continue // no tapa el número de una parada
         g.beginPath(); g.arc(s[0], s[1], t[3] < 50000 ? 1.6 : 2.2, 0, 7); g.fillStyle = col.ink; g.fill()
         label(t[0], s[0], s[1] - 7, `${t[3] >= 50000 ? 500 : 400} ${t[3] < 5000 ? 12 : 13}px ${family}`, col.ink)
         boxes.push([s[0] - 4, s[1] - 4, s[0] + 4, s[1] + 4])
@@ -340,6 +395,7 @@ export function MapView() {
       if (tool === 'zona' && !freehand && !path.length) editing.rings.filter((r) => r.length < 150).forEach(dots)
       if (editing.point) { const s = at(editing.point); if (s) { g.beginPath(); g.arc(s[0], s[1], 8, 0, 7); g.globalAlpha = editing.lineAlpha ?? 1; g.fillStyle = editing.color; g.fill(); line(col.bg, 2.5); g.globalAlpha = 1 } }
     }
+    if (placing) for (const p of placing.corners) { const s = inFront(p) && at(p); if (s) { g.beginPath(); g.arc(s[0], s[1], 9, 0, 7); g.fillStyle = '#ffffff'; g.fill(); line('#2b5bd7', 3) } }
     if (anchor) {
       const s = at(anchor), inside = !!s && s[0] > 0 && s[0] < w && s[1] > 0 && s[1] < h
       if (s && !one?.point) { g.beginPath(); g.arc(s[0], s[1], 10, 0, 7); g.fillStyle = '#ffffffc4'; g.fill(); line('#1c1f2b', 1.5) }
@@ -388,6 +444,34 @@ export function MapView() {
     flying.current = true
     fly.current = requestAnimationFrame(go)
   }
+  const whereIs = (id: string) => { const p = places?.find((x) => x.id === id), point = p && centerOf(p, geo.low); return point ? { name: p!.name, point } : undefined }
+  const route = routes.find((r) => r.id === routeId), stops = route ? placed(route, whereIs) : []
+  /** Encuadra una parada de forma que se vea también la siguiente, si no está muy lejos. */
+  const toStop = (list: typeof stops, i: number) => {
+    const s = list[i], other = list[i + 1] ?? list[i - 1]
+    if (!s) return
+    const d = other ? geoDistance(s.point, other.point) : 0.1
+    flyTo({ lon: s.point[0], lat: s.point[1], k: Math.max(base() * 1.4, Math.min(base() * 60, (Math.min(...size()) * 0.42) / Math.max(0.004, Math.sin(Math.min(d, 1.4))))) })
+  }
+  const showAll = (list: typeof stops) => {
+    if (!list.length) return
+    const mid = geoCentroid({ type: 'MultiPoint', coordinates: list.map((s) => s.point) }) as Pt, r = Math.max(0.02, ...list.map((s) => geoDistance(mid, s.point)))
+    flyTo({ lon: mid[0], lat: mid[1], k: Math.max(base(), (Math.min(...size()) * 0.4) / Math.sin(Math.min(r, 1.5))) })
+  }
+  const openRoute = (id: string) => { setFound([]); setSpot(null); setGuest(null); setRouteId(id); setTour(-1); const r = routes.find((x) => x.id === id); if (r) showAll(placed(r, whereIs)) }
+  const startTour = (r: Route) => { const list = placed(r, whereIs); setFound([]); setGuest(null); setSpot(null); setRouteId(r.id); setTour(0); if (!wide) setPanel(false); toStop(list, 0) }
+  const addOverlay = async (file: File) => {
+    try {
+      const pic = await createImageBitmap(file).catch(() => { throw new Error('No se ha podido abrir esa imagen.') }), ratio = pic.width / pic.height
+      pic.close()
+      const [w, h] = size(), { lon, lat, k } = cam.current, wide = Math.min(110, (Math.min(w, h * ratio) * 0.6 / k) * 57.3 / (c.flat ? 1 : Math.cos(lat / 57.3)))
+      const now = Date.now(), o: Overlay = { id: uid(), name: file.name.replace(/\.[^.]+$/, '') || 'Mapa antiguo', imageId: await storeImage(file), corners: startCorners([lon, Math.max(-70, Math.min(70, lat))], wide, ratio), alpha: 0.7, visible: true, createdAt: now, updatedAt: now }
+      await db.overlays.add(o); place(o)
+    } catch (e) { fail(e) }
+  }
+  const place = (o: Overlay) => { setFound([]); setSpot(null); setGuest(null); setTour(-1); setPlacing({ ...o, visible: true }); setKeep(true); setTool('imagen'); if (innerWidth <= 900) setPanel(false) }
+  const showOverlay = (o: Overlay) => { const m = spread(o.corners)(0.5, 0.5), r = Math.max(...o.corners.map((p) => geoDistance(m, p))); flyTo({ lon: m[0], lat: m[1], k: Math.max(base(), (Math.min(...size()) * 0.42) / Math.sin(Math.min(r, 1.5))) }) }
+  const donePlacing = async (save: boolean) => { if (save && placing) await db.overlays.update(placing.id, { corners: placing.corners, alpha: placing.alpha, visible: true, updatedAt: Date.now() }); setPlacing(null); setTool('explorar') }
   const show = (p: Place) => {
     setFound([p.id]); setSpot(null); setGuest(null); setPressed(null); setView(null)
     if (!wide && refs.some((r) => r.placeId === p.id)) setPanel(false) // la tarjeta necesita el mapa a la vista
@@ -403,7 +487,7 @@ export function MapView() {
 
   /* ---------- Edición ---------- */
   const begin = (t: Tool, from?: Place) => {
-    setFound([]); setSpot(null); setPath([]); setFreehand(false)
+    setTour(-1); setFound([]); setSpot(null); setPath([]); setFreehand(false)
     setDraft(from ? { ...from } : { ...blank(), scale: t === 'punto' ? 'localidad' : 'territorio' })
     setTool(t)
     if (innerWidth <= 900) setPanel(false)
@@ -422,6 +506,14 @@ export function MapView() {
   const handlers = useRef<Handlers>(null!)
   handlers.current = {
     grab: (p) => {
+      if (tool === 'imagen' && placing) {
+        const proj = projection(), g = locate(p), s = placing.corners.map((v) => (c.flat || geoDistance([cam.current.lon, cam.current.lat], v) < Math.PI / 2 ? proj(v) as Pt : null))
+        const i = s.findIndex((v) => v && Math.hypot(v[0] - p[0], v[1] - p[1]) < 18)
+        const inside = s.every((v) => v) && s.reduce((n, v, j) => { const a = v!, b = s[(j + 3) % 4]!; return a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0] ? !n : n }, false)
+        if (!g || (i < 0 && !inside)) return false
+        grip.current = { i, last: g }
+        return true
+      }
       if (tool !== 'zona' || !draft) return false
       if (freehand) { const g = locate(p); stroke.current = g ? [g] : []; return true }
       if (path.length) return false
@@ -435,10 +527,12 @@ export function MapView() {
     drag: (p) => {
       const g = locate(p)
       if (!g) return
-      if (stroke.current) { stroke.current.push(g); redraw() }
+      if (grip.current) { const { i, last } = grip.current; grip.current.last = g; setPlacing((o) => o && { ...o, corners: i < 0 ? moveCorners(o.corners, last, g) : dragCorner(o.corners, i, g, keep) }) }
+      else if (stroke.current) { stroke.current.push(g); redraw() }
       else if (vertex.current) { const [i, j] = vertex.current; setDraft((x) => x && { ...x, rings: x.rings.map((r, a) => (a === i ? r.map((v, b) => (b === j ? g : v)) : r)) }) }
     },
     drop: () => {
+      grip.current = null
       vertex.current = null
       if (!stroke.current) return
       const s = stroke.current, every = Math.max(1, Math.floor(s.length / 120))
@@ -468,6 +562,7 @@ export function MapView() {
     hover: (p) => { pointer.current = p; if (path.length) redraw() },
     click: (p) => {
       const g = locate(p)
+      if (tool === 'imagen' || (!g && tool === 'ruta')) return
       if (!g) { setFound([]); setSpot(null); setGuest(null); return }
       if (tool === 'punto') return setDraft((x) => x && { ...x, point: g })
       if (tool === 'zona') {
@@ -496,9 +591,16 @@ export function MapView() {
       })
       const hit = points.length ? undefined : near2.current.map(([x, y, t]) => ({ t, d: Math.hypot(x - p[0], y - p[1]) })).filter((x) => x.d < 14).sort((a, b) => a.d - b.d)[0]?.t
       const zoomed = cam.current.k / base(), area = c.regions && !hit && !points.length && geo.regions && zoomed > 3.5 && zoomed < 400 ? regionAt(geo.regions, g, zoomed < 9) : undefined
+      if (tool === 'ruta') {
+        const own = points[0]
+        void addStop(routeId, own ? { placeId: own.id, name: own.name, point: own.point } : hit ? { name: hit.name, point: hit.point } : { name: `Parada ${(route?.stops.length ?? 0) + 1}`, point: g })
+        return
+      }
+      if (tour >= 0) return
       const country = countryAt(g)
       const areas = points.length || hit ? [] : visible.filter((v) => v.rings.some((r) => ringContains(r, g)) || (country && v.countries.includes(country.id)))
       const ids = [...points, ...areas].map((v) => v.id)
+      if (ids.length || hit) setRouteId('')
       setFound(ids); setView(null); setPressed({ here: ids.join(), at: points[0]?.point ?? g })
       setGuest(hit ?? (area && !areas.length ? regionGuest(area) : null))
       setSpot(country ?? null)
@@ -601,7 +703,7 @@ export function MapView() {
   // La elección se guarda con el lugar; si se han pulsado varios a la vez, solo dura mientras se miran.
   const choice = validChoice(content, one ? one.deck : look.choice), slides = pickSlides(content, choice), reads = slides.filter((x) => x.kind === 'page')
   const choose = (deck?: DeckChoice) => { if (one) void db.places.update(one.id, { deck, updatedAt: Date.now() }); setView({ ...look, i: 0, read: '', choice: deck }) }
-  const anchor = tool === 'explorar' && !guest && slides.length > 0 && !look.closed && current[0] ? (pressed?.here === here ? pressed.at : centerOf(current[0], geo.low)) : null
+  const anchor = tool === 'explorar' && tour < 0 && !guest && slides.length > 0 && !look.closed && current[0] ? (pressed?.here === here ? pressed.at : centerOf(current[0], geo.low)) : null
   const sitePeek = tool === 'explorar' && guest?.wiki && <SitePeek key={guest.key} site={guest} onClose={() => setGuest(null)} />
   const go = (lon: number, lat: number, z: number) => { flyTo({ lon, lat, k: base() * z }); setQ('') }
   const cityRows = results?.cities.map((t, i) => <li key={i}><button className="grow" onClick={() => goGuest(townGuest(t), t[3] >= 50000 ? 60 : 400)}><span>{t[0]} <small className="muted">{countryName(t[4])}</small></span></button></li>)
@@ -625,7 +727,8 @@ export function MapView() {
               : <li><button className="btn" onClick={askOnline}><Globe />Buscar monumentos, barrios y todo lo demás</button></li>}
             {!!online?.list?.length && online.q === q.trim() && <li className="muted small">Resultados de © colaboradores de OpenStreetMap</li>}
           </ul>}
-          {one ? <PlaceCard place={one} refs={refs.filter((r) => r.placeId === one.id)} onAdd={() => setPicking(true)} onForm={() => { setDraft({ ...one }); setForm(true) }}
+          {route && !one ? <RouteCard key={route.id} route={route} stops={stops} places={places ?? []} onBack={() => { setRouteId(''); setTour(-1) }} onPick={() => { setTour(-1); setTool('ruta'); if (!wide) setPanel(false) }} onTour={() => startTour(route)} onStop={(i) => toStop(stops, i)} />
+            : one ? <PlaceCard place={one} refs={refs.filter((r) => r.placeId === one.id)} onAdd={() => setPicking(true)} onForm={() => { setDraft({ ...one }); setForm(true) }}
               onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onPeek={slides.length && look.closed ? () => setView(null) : undefined} onBack={() => setFound([])} pages={pages} albums={albums} />
             : <>
               {current.length > 1 && <><h2>En este punto</h2><ul className="list">{current.map((p) => <li key={p.id}><button className="grow" onClick={() => setFound([p.id])}><MapPin color={p.color} />{p.name}</button></li>)}</ul></>}
@@ -638,7 +741,9 @@ export function MapView() {
                 <h2>Lugares ({visible.length})</h2>
                 <ul className="list">{visible.slice(0, 100).map((p) => <li key={p.id}><button className="grow" onClick={() => show(p)}><MapPin color={p.color} /><span className="grow">{p.name}</span><small className="muted">{refs.filter((r) => r.placeId === p.id).length}</small></button></li>)}
                   {!visible.length && <li className="muted">{places?.length ? 'Ningún lugar coincide con el filtro.' : 'Marca un punto, dibuja una zona o elige países con las herramientas del mapa.'}</li>}
-                  {visible.length > 100 && <li className="muted">{visible.length - 100} más. Usa la búsqueda.</li>}</ul></>}
+                  {visible.length > 100 && <li className="muted">{visible.length - 100} más. Usa la búsqueda.</li>}</ul>
+                <RouteList routes={routes} onOpen={openRoute} onTour={startTour} />
+                <OverlayList list={overlays} onAdd={addOverlay} onPlace={(o) => { showOverlay(o); place(o) }} onShow={showOverlay} /></>}
             </>}
           {!wide && sitePeek}
           <h2>Capas</h2>
@@ -647,6 +752,7 @@ export function MapView() {
           <label className="check"><input type="checkbox" checked={c.regions} onChange={(e) => set({ regions: e.target.checked })} />Regiones y provincias</label>
           <label className="check"><input type="checkbox" checked={c.nature} onChange={(e) => set({ nature: e.target.checked })} />Ríos, montañas, islas y mares</label>
           <label className="check"><input type="checkbox" checked={c.sites} onChange={(e) => set({ sites: e.target.checked })} />Monumentos y sitios (con conexión)</label>
+          {routes.length > 0 && <label className="check"><input type="checkbox" checked={c.routes} onChange={(e) => set({ routes: e.target.checked })} />Rutas</label>}
           {c.base === 'mapa' && <label className="check"><input type="checkbox" checked={c.detail} onChange={(e) => set({ detail: e.target.checked })} />Calles al acercarse (con conexión)</label>}
           <div className="row"><SavedViews<Config> section="mapa" current={() => ({ ...c, cam: { ...cam.current } })} onApply={(v) => { set({ ...START, ...v, base: v.base ?? 'mapa', cam: cam.current }); setTimeout(() => flyTo(v.cam)) }} /></div>
         </section>
@@ -659,7 +765,13 @@ export function MapView() {
             <button onClick={() => begin('punto')}><MapPin />Marcar punto</button>
             <button onClick={() => begin('zona')}><PenTool />Dibujar zona</button>
             <button onClick={() => begin('paises')}><Landmark />Elegir países o regiones</button>
-          </div> : <>
+          </div> : tool === 'ruta' ? <><p className="note">{route?.stops.length ? `${route.stops.length === 1 ? '1 parada' : `${route.stops.length} paradas`}. Pulsa la siguiente` : 'Pulsa en el mapa las paradas, en orden'}</p>
+            <button className="btn" disabled={!route?.stops.length} onClick={() => dropLast(routeId)}><Undo2 />Deshacer</button><button className="btn primary" onClick={() => { setTool('explorar'); setPanel(true) }}>Listo</button></>
+          : tool === 'imagen' && placing ? <><p className="note">Arrastra la imagen para moverla y las esquinas para ajustarla</p>
+            <label className="btn alpha-row">Transparencia<input type="range" min={0} max={95} step={5} value={Math.round((1 - placing.alpha) * 100)} onChange={(e) => setPlacing({ ...placing, alpha: 1 - +e.target.value / 100 })} /></label>
+            <label className="btn check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />Mantener la forma</label>
+            <button className="btn primary" onClick={() => donePlacing(true)}>Listo</button><button className="btn" onClick={() => donePlacing(false)}>Cancelar</button></>
+          : <>
             <p className="note">{tool === 'punto' ? 'Pulsa en el mapa para colocar el punto' : tool === 'paises' ? `Pulsa ${unit === 'pais' ? 'los países' : unit === 'region' ? 'las regiones' : 'las provincias'} que forman el territorio` : freehand ? 'Arrastra para trazar el contorno' : path.length ? 'Pulsa el primer vértice para cerrar la zona' : draft?.rings.length ? 'Arrastra los vértices o añade otra parte' : 'Pulsa para marcar el contorno'}</p>
             {tool === 'paises' && <div className="seg" role="group" aria-label="Qué elegir">{([['pais', 'Países'], ['region', 'Regiones'], ['provincia', 'Provincias']] as const).map(([u, l]) => <button key={u} className={unit === u ? 'on' : ''} aria-pressed={unit === u} onClick={() => setUnit(u)}>{l}</button>)}</div>}
             {tool === 'zona' && <button className="btn" aria-pressed={freehand} onClick={() => { setFreehand(!freehand); setPath([]) }}>{freehand ? <><Hand />Vértice a vértice</> : <><Pencil />A mano alzada</>}</button>}
@@ -672,15 +784,17 @@ export function MapView() {
         </div>
         {anchor && <PlaceDeck ref={deck} name={current.map((p) => p.name).join(' · ')} key={here} slides={slides} deck={content} choice={choice} onChoice={choose} index={look.i} onIndex={(i) => setView({ ...look, i, read: look.read && slides[i].kind === 'page' ? slides[i].id : look.read })}
           onRead={wide ? (id) => setView({ ...look, read: id }) : undefined} onEdit={panel ? undefined : () => setPanel(true)} onClose={() => setView({ ...look, closed: true, read: '' })} />}
+        {route && tour >= 0 && <Tour route={route} stops={stops} index={tour} onIndex={(i) => { setTour(i); toStop(stops, i) }} onClose={() => { setTour(-1); showAll(stops) }} />}
         <div className="float zoom">
           <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>
           <button className="icon" aria-label={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} title={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} onClick={() => set({ flat: !c.flat })}>{c.flat ? <Globe /> : <MapIcon />}</button>
-          <button className="icon" aria-pressed={c.year !== undefined} aria-label="Ver por épocas" title="Ver por épocas" onClick={() => set({ year: c.year === undefined ? busiest([...spans.values()]) : undefined })}><History /></button>
+          <button className="icon" aria-pressed={c.year !== undefined} aria-label="Ver por épocas" title="Ver por épocas" onClick={() => { setPlaying(false); setTour(-1); set({ year: c.year === undefined ? busiest([...spans.values()]) : undefined }) }}><History /></button>
         </div>
-        {c.year !== undefined && <div className="float era">
-          {ages ? <><div className="row"><strong className="grow">{yearLabel(c.year)}</strong><small className="muted">{visible.length === 1 ? '1 lugar' : `${visible.length} lugares`}</small><button className="icon" aria-label="Ver todas las épocas" title="Ver todas las épocas" onClick={() => set({ year: undefined })}><X /></button></div>
-            <input type="range" min={ages[0]} max={Math.max(ages[0] + 1, ages[1])} value={axis(c.year)} aria-label="Año" aria-valuetext={yearLabel(c.year)} onChange={(e) => set({ year: fromAxis(+e.target.value) })} />
+        {c.year !== undefined && tour < 0 && tool === 'explorar' && <div className="float era">
+          {ages ? <><div className="row"><button className="icon" aria-label={playing ? 'Pausar' : 'Reproducir la historia'} title={playing ? 'Pausar' : 'Reproducir la historia'} onClick={() => setPlaying(!playing)}>{playing ? <Pause /> : <Play />}</button><strong className="grow">{yearLabel(c.year)}</strong><small className="muted">{visible.length === 1 ? '1 lugar' : `${visible.length} lugares`}</small><button className="icon" aria-label="Ver todas las épocas" title="Ver todas las épocas" onClick={() => { setPlaying(false); set({ year: undefined }) }}><X /></button></div>
+            <input type="range" min={ages[0]} max={Math.max(ages[0] + 1, ages[1])} value={axis(c.year)} aria-label="Año" aria-valuetext={yearLabel(c.year)} onChange={(e) => { setPlaying(false); set({ year: fromAxis(+e.target.value) }) }} />
             <div className="row ends"><small>{yearLabel(fromAxis(ages[0]))}</small><i className="grow" /><small>{yearLabel(fromAxis(ages[1]))}</small></div>
+            <div className="row"><small>Velocidad</small><select value={speed} aria-label="Velocidad" onChange={(e) => setSpeed(+e.target.value)}><option value={0.5}>Lenta</option><option value={1}>Normal</option><option value={2}>Rápida</option></select></div>
             <label className="check"><input type="checkbox" checked={c.undated} onChange={(e) => set({ undated: e.target.checked })} />Mostrar también los que no tienen fecha</label></>
             : <div className="row"><p className="grow">Para usar las épocas, pon fecha a un lugar o a sus páginas.</p><button className="icon" aria-label="Cerrar" onClick={() => set({ year: undefined })}><X /></button></div>}
         </div>}

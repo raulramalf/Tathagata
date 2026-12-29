@@ -9,12 +9,19 @@ interface Topic { id: string; title: string; icon: LucideIcon; intro: string; go
 const TOPICS: Topic[] = [
   { id: 'empezar', title: 'Primeros pasos', icon: Sparkles, intro: 'La idea básica: escribes páginas y luego las miras por temas, por conexiones, en el mapa o en el tiempo. Siempre son las mismas páginas.', go: ['/', 'Ir a la portada'], items: [
     ['Crear mi primera página', ['Pulsa **Crear página**, arriba a la derecha.', 'Escribe el título y el texto. Se guarda solo.', 'Pulsa **Leer** para ver cómo queda.']],
+    ['Apuntar una idea deprisa', ['Pulsa el icono de la nota, arriba, o la tecla N.', 'Escribe y pulsa **Guardar nota**.', 'Cuando quieras, entra en **Notas rápidas** y conviértela en página o añádela a una.']],
     ['Probar con ejemplos', ['Entra en **Ajustes**, la rueda dentada.', 'Pulsa **Añadir páginas** en «Páginas de todo el mundo».', 'Míralas en **Mapa**, **Nodos** y **Tiempo**.'], 'Desde Ajustes también puedes quitar todos los ejemplos. Se borran incluso los que hayas editado.'],
     ['Encontrar algo', ['Escribe en el buscador de arriba. Busca en títulos, textos, álbumes y lugares.', 'Elige un resultado, o **Ver todas las páginas** para combinar la búsqueda con filtros.'], 'En el teclado, Ctrl+K (⌘K en Mac) o la tecla / te llevan al buscador.'],
     ['Instalarla como aplicación', ['En el ordenador, con Chrome o Edge, pulsa el icono de instalar de la barra de direcciones.', 'En el móvil, abre el menú del navegador o el de compartir y elige añadir a la pantalla de inicio.'], 'Tras la primera visita funciona sin conexión.'],
   ] },
   { id: 'paginas', title: 'Páginas', icon: FileText, intro: 'Cada página guarda un tema: texto, imágenes, datos y época.', go: ['/paginas', 'Ir a Páginas'], items: [
-    ['Marcar una página como completada', ['Abre la página.', 'Pulsa **Pendiente**, junto a Leer y Editar. Pasará a **Completada**.'], 'Todas empiezan pendientes. La portada y cada álbum muestran cuántas llevas.'],
+    ['Marcar una página como completada', ['Abre la página.', 'Pulsa **Pendiente**, junto a Leer y Editar, y elige **En proceso** o **Completada**.'], 'Todas empiezan pendientes. La portada y cada álbum muestran cuántas llevas.'],
+    ['Ponerme un objetivo semanal', ['En la portada, abre **Tu avance por semanas**.', 'Elige cuántas páginas quieres completar cada semana.'], 'Cuenta las que marques como completadas a partir de ahora. El objetivo es de este dispositivo.'],
+    ['Usar un tipo: persona, lugar, libro…', ['Pulsa **Editar** y ve a **Datos**.', 'Elige el **Tipo de página**. Aparecen sus datos para que los rellenes.'], 'Los que dejes vacíos no se muestran. En **Ajustes** cambias los tipos o creas los tuyos.'],
+    ['Comparar páginas en una tabla', ['En **Páginas**, pulsa el icono de la tabla.', 'Pulsa el título de una columna para ordenar.', 'Con **Elegir columnas** decides qué datos salen.']],
+    ['Cambiar varias páginas a la vez', ['En **Páginas**, pulsa **Seleccionar** y marca las que quieras.', 'Elige qué hacer: etiquetas, álbum, estado, tipo o eliminar.']],
+    ['Enlazar lo que ya nombro en el texto', ['Abre la página en **Leer** y baja hasta **Menciones sin enlazar**.', 'Pulsa **Enlazar** en cada una, o **Enlazar todas**.'], 'La X hace que no vuelva a avisarte de esa. Si no hay menciones, el apartado no sale.'],
+    ['Escuchar una página', ['Pulsa **Escuchar**.', 'Puedes pausar, avanzar con la barra y cambiar la velocidad.'], 'Usa las voces de tu dispositivo. Las que dicen «en línea» envían el texto al fabricante del navegador.'],
     ['Cambiar su aspecto', ['Pulsa **Editar** y baja hasta **Presentación**.', 'Elige una plantilla. El contenido no cambia, solo cómo se ve.']],
     ['Añadir datos, etiquetas y época', ['Pulsa **Editar**. Los apartados están junto al texto o debajo de él.', 'En **Datos** añades parejas como «Capital: Roma».', 'En **Época** escribe, por ejemplo, «3150 a. C.», «siglo VII» o «1200-1350».']],
     ['Recuperar cómo estaba antes', ['Pulsa el icono del reloj, arriba de la página.', 'Elige una versión y pulsa **Volver a esta versión**.'], 'Se guarda una versión como mucho cada diez minutos.'],
@@ -30,7 +37,8 @@ const TOPICS: Topic[] = [
   { id: 'albumes', title: 'Álbumes', icon: FolderTree, intro: 'Reúnen páginas y otros álbumes. Una página puede estar en varios sin copiarse: si la cambias, cambia en todos.', go: ['/albumes', 'Ir a Álbumes'], items: [
     ['Meter una página en un álbum', ['Abre el álbum y pulsa **Incluir existente**, o **Nueva página** para crearla dentro.'], 'También puedes hacerlo desde la página, en **Editar**, apartado **Álbumes**.'],
     ['Ordenar o quitar elementos', ['Pulsa **Organizar**.', 'Arrastra cada elemento, o usa las flechas.', 'El icono de la cadena rota lo quita del álbum.'], 'Quitar una página de un álbum no la elimina.'],
-    ['Ver cuánto me falta', ['La barra de arriba cuenta las páginas completadas, incluidas las de los subálbumes.', 'Pulsa **Ver pendientes** para ver las que faltan.']],
+    ['Ver cuánto me falta', ['La barra de arriba cuenta las páginas completadas, incluidas las de los subálbumes.', 'Pulsa **Ver las que faltan** para abrir la lista.']],
+    ['Ver todas sus imágenes', ['Pulsa **Galería**.', 'Pulsa una imagen para verla a pantalla completa y pasa con las flechas o deslizando el dedo.']],
     ['Comparar dos álbumes', ['Pulsa **Comparar** y elige los dos.'], 'Verás qué páginas comparten y cuáles tiene solo cada uno.'],
   ] },
   { id: 'nodos', title: 'Nodos', icon: Waypoints, intro: 'Dibuja las relaciones entre tus páginas. Mover un nodo no cambia la información.', go: ['/nodos', 'Ir a Nodos'], items: [
@@ -46,6 +54,9 @@ const TOPICS: Topic[] = [
     ['Elegir qué sale en el carrusel', ['Pulsa una zona y, en la tarjeta, pulsa **Ver**.', 'Elige todo, solo los álbumes, o las páginas de uno o varios álbumes.'], 'El botón solo sale si las páginas de la zona están en algún álbum.'],
     ['Cambiar de vista', ['Abajo a la izquierda, elige **Mapa**, **Satélite**, **Relieve** o **Población**.'], 'Satélite, relieve y calles necesitan conexión.'],
     ['Ver el mapa en una época', ['Pulsa el botón del reloj, abajo a la derecha.', 'Mueve la barra por los años.'], 'Usa la época del lugar o, si no tiene, la de sus páginas.'],
+    ['Ver pasar la historia', ['Pulsa el botón del reloj, abajo a la derecha.', 'Pulsa el botón de reproducir. Los años avanzan solos.', 'Elige la velocidad debajo de la barra.'], 'Las épocas vacías pasan más deprisa.'],
+    ['Crear una ruta o un viaje', ['En el panel **Lugares**, pulsa **Crear una ruta**.', 'Pulsa **Añadir paradas en el mapa** y márcalas en orden, o elige lugares guardados.', 'Pulsa el nombre de una parada para contar qué pasó allí.', 'Pulsa **Recorrer** para verla paso a paso.']],
+    ['Poner un mapa antiguo encima', ['En el panel, pulsa **Añadir un mapa antiguo** y elige la imagen.', 'Arrástrala a su sitio y usa las esquinas para girarla y ampliarla.', 'Ajusta la **Transparencia** y pulsa **Listo**.'], 'Si no encaja, desactiva **Mantener la forma** y mueve cada esquina por separado.'],
     ['Buscar un sitio que no aparece', ['Escribe su nombre en el buscador del mapa y pulsa Intro.'], 'Se consulta en Wikipedia y OpenStreetMap, así que necesita conexión.'],
   ] },
   { id: 'tiempo', title: 'Tiempo', icon: History, intro: 'Coloca en orden todas las páginas que tienen época.', go: ['/tiempo', 'Ir a Tiempo'], items: [
@@ -60,7 +71,8 @@ const TOPICS: Topic[] = [
     ['Crear tarjetas', ['Pulsa **Crear tarjetas de mis páginas** y se harán a partir de tus datos.', 'O escríbelas al editar una página, en **Tarjetas de repaso**.']],
     ['Repasar', ['Lee la pregunta y pulsa **Ver la respuesta**.', 'Di si te ha costado. Las difíciles vuelven antes.']],
   ] },
-  { id: 'compartir', title: 'Presentar e imprimir', icon: Share2, intro: 'Los dos botones están en cada página y en cada álbum.', items: [
+  { id: 'compartir', title: 'Presentar, imprimir y compartir', icon: Share2, intro: 'Presentar e imprimir están en cada página y en cada álbum. Compartir, en los álbumes.', items: [
+    ['Enviar un álbum a otra persona', ['Abre el álbum y pulsa **Compartir**.', 'Pulsa **Descargar archivo** y envíalo por correo o por mensaje.'], 'Se abre en cualquier navegador, sin instalar nada. Es una copia y no incluye audio, vídeo ni PDF.'],
     ['Presentar a pantalla completa', ['Pulsa **Presentar**.', 'Avanza con las flechas o deslizando el dedo.']],
     ['Guardar en PDF o imprimir', ['Pulsa el icono de la impresora.', 'En la ventana que se abre, elige «Guardar como PDF».'], 'Los álbumes salen con portada e índice.'],
   ] },

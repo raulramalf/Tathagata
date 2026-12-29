@@ -4,7 +4,7 @@ import { citation } from './sources'
 import { slug, toMarkdown } from './text'
 
 const TABLES = ['pages', 'contents', 'albums', 'placements', 'tags', 'relations', 'relationTypes', 'links',
-  'places', 'placeRefs', 'templates', 'views', 'positions', 'sources', 'cards'] as const
+  'places', 'placeRefs', 'templates', 'views', 'positions', 'sources', 'cards', 'routes', 'overlays', 'jots', 'pageTypes'] as const
 type ImageMeta = Omit<StoredImage, 'blob'> & { file: string }
 interface Dump { format: 'tathagata'; version: 1; exportedAt: string; tables: Record<string, any[]>; images: ImageMeta[] }
 
@@ -41,7 +41,7 @@ export async function exportLibrary(): Promise<Blob> {
   const imgPath = (id: string) => `../${meta.find((m) => m.id === id)?.file ?? 'imagenes/desconocida'}`
   for (const p of tables.pages) {
     const head = [`# ${p.title || 'Sin título'}`, p.subtitle && `*${p.subtitle}*`, p.coverId && `![](${imgPath(p.coverId)})`,
-      p.when && `- **Época:** ${p.when.text}`, p.fields.map((f: { name: string; value: string }) => `- **${f.name}:** ${f.value}`).join('\n'), p.notes].filter(Boolean).join('\n\n')
+      p.when && `- **Época:** ${p.when.text}`, p.fields.filter((f: { value: string }) => f.value.trim()).map((f: { name: string; value: string }) => `- **${f.name}:** ${f.value}`).join('\n'), p.notes].filter(Boolean).join('\n\n')
     const doc = docs.get(p.id)
     files[`paginas/${paths.get(p.id)}`] = strToU8(`${head}\n\n${doc ? toMarkdown(doc, (id) => paths.get(id), imgPath, (id) => books.get(id)) : ''}\n`)
   }
@@ -76,7 +76,7 @@ export async function importLibrary(file: Blob, mode: 'fusionar' | 'reemplazar')
       if (!t.relationTypes.length) t.relationTypes = DEFAULT_RELATIONS
     } else {
       // Si ambos lados tienen el mismo elemento, gana la versión más reciente.
-      for (const n of ['pages', 'albums', 'places'] as const) {
+      for (const n of ['pages', 'albums', 'places', 'routes', 'overlays', 'jots'] as const) {
         const mine = new Map((await db.table(n).toArray()).map((x) => [x.id, x.updatedAt]))
         const older = new Set(t[n].filter((x) => (mine.get(x.id) ?? -1) > x.updatedAt).map((x) => x.id))
         t[n] = t[n].filter((x) => !older.has(x.id))
