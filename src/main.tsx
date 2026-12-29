@@ -19,6 +19,9 @@ import { collectImages } from './lib/ops'
 import { purgeOld } from './lib/safety'
 import { startAutoCopy } from './lib/folder'
 import { startSync } from './lib/sync'
+import { listenInstall } from './lib/install'
+
+listenInstall()
 
 navigator.storage?.persist?.().catch(() => {})
 setTimeout(() => purgeOld().then(() => collectImages()).catch(console.error), 5000)

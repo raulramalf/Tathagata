@@ -1,6 +1,8 @@
+import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Download, FolderSync, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { MonitorDown, Download, FolderSync, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { isDesktopApp, isInstalled } from '../lib/install'
 import { DEFAULT_RELATIONS, PAGE_TYPES, db, type PageType } from '../db'
 import { usePageTypes, useRelationTypes, useTags } from '../hooks'
 import { exportLibrary, importLibrary } from '../lib/backup'
@@ -93,7 +95,7 @@ export function Settings() {
     <main className="page narrow">
       <header className="head"><h1>Ajustes</h1></header>
       <section className="set"><h2>Tus datos</h2>
-        <p>Todo se guarda en este navegador y no se envía a ningún servidor, salvo que actives la sincronización de abajo. Otro navegador, dispositivo o dirección web empieza con una biblioteca vacía.</p>
+        <p>Todo se guarda en {isDesktopApp() ? 'este ordenador' : 'este navegador'} y no se envía a ningún servidor, salvo que actives la sincronización de abajo. Otro navegador, dispositivo o dirección web empieza con una biblioteca vacía.</p>
         {counts && <p>{counts.paginas} páginas, {counts.albumes} álbumes, {counts.relaciones} relaciones, {counts.lugares} lugares y {counts.imagenes} imágenes{info.used ? ` (${(info.used / 1e6).toFixed(1).replace('.', ',')} MB en uso, mapas incluidos)` : ''}.</p>}
         <p>{last ? `Última copia: ${last}.` : 'Todavía no has hecho ninguna copia.'} {info.safe === false && 'El navegador podría borrar los datos si falta espacio: haz copias con frecuencia.'}</p>
         <div className="row">
@@ -104,6 +106,7 @@ export function Settings() {
         <p role="status">{busy || msg}</p>
         <p className="muted">La copia es un ZIP abierto: datos en JSON, imágenes originales y cada página en Markdown.</p>
       </section>
+      {!isInstalled() && <section className="set"><h2>Instalar la aplicación</h2><p>Tenla con su icono en Windows, Mac, iPad o Android.</p><Link className="btn" to="/instalar"><MonitorDown />Ver cómo instalarla</Link></section>}
       <AutoCopy />
       <Devices />
       {noArticles && <section className="set"><h2>Artículos de muestra</h2><p>Añade dos artículos largos de Wikipedia, «Himalaya» y «Antiguo Egipto», con sus fotos y su zona en el mapa. No cambia nada de lo que ya tienes.</p>

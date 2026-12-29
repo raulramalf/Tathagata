@@ -30,6 +30,12 @@ En vercel.com: *Add New → Project*, importa este repositorio y pulsa *Deploy*.
 
 Usa siempre la dirección principal del proyecto: las direcciones de vista previa cambian y cada una tendría una biblioteca distinta.
 
+## Programas para cada dispositivo
+
+- **Windows y Mac** (`desktop/`): Electron con la aplicación incluida. Al subir una versión nueva en `desktop/package.json`, GitHub Actions crea los instaladores, comprueba que arrancan y los publica en *Releases*. Cambia también la versión de `package.json`. No llevan firma de pago.
+- **Android** (`android/`): abre la web con Chrome (*Trusted Web Activity*) y se actualiza con ella. Se compila con `CLAVE_ANDROID` y `CONTRASENA_ANDROID`; la clave no está en el repositorio y su huella está en `public/.well-known/assetlinks.json`. El resultado se copia en `android/Tathagata-Android.apk`.
+- **iPad y iPhone**: desde Safari, *Compartir → Añadir a pantalla de inicio*.
+
 ## Estructura
 
 | Archivo | Contenido |

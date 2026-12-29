@@ -1,6 +1,6 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { BookMarked, CircleHelp, Images, NotebookPen, SquarePen, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
+import { MonitorDown, BookMarked, CircleHelp, Images, NotebookPen, SquarePen, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
 import { albumTree, compare, useDebounced } from './hooks'
@@ -19,6 +19,7 @@ import { Present } from './views/Present'
 import { Print } from './views/Print'
 import { Import } from './views/Import'
 import { Guide } from './views/Guide'
+import { Install } from './views/Install'
 import { Gallery } from './views/Gallery'
 import { Jots, QuickJot } from './views/Jots'
 const Nodes = lazy(() => import('./views/Nodes').then((m) => ({ default: m.Nodes })))
@@ -92,7 +93,7 @@ function Search() {
 }
 
 const NAV = [['/', 'Portada', House], ['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe], ['/tiempo', 'Tiempo', History]] as const
-export const TOOLS = [['/guia', 'Guía de uso', CircleHelp], ['/notas', 'Notas rápidas', NotebookPen], ['/galeria', 'Galería', Images], ['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
+export const TOOLS = [['/guia', 'Guía de uso', CircleHelp], ['/instalar', 'Instalar', MonitorDown], ['/notas', 'Notas rápidas', NotebookPen], ['/galeria', 'Galería', Images], ['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
 
 /** Páginas y álbumes fijados. */
 export function useFavorites() {
@@ -159,6 +160,7 @@ function Shell() {
           <Route path="/galeria" element={<Gallery />} />
           <Route path="/notas" element={<Jots />} />
           <Route path="/guia" element={<Guide />} />
+          <Route path="/instalar" element={<Install />} />
           <Route path="/ajustes" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Suspense></Guard>

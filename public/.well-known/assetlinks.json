@@ -1,0 +1,1 @@
+[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "app.tathagata.android", "sha256_cert_fingerprints": ["F2:94:6E:33:3D:4C:D9:BB:00:BC:BC:EF:73:67:4C:6E:BA:4D:63:D8:FA:98:85:94:0F:DF:75:63:41:44:90:E8"] } }]

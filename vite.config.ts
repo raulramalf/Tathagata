@@ -7,8 +7,9 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['icon.svg'],
+      includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
       manifest: {
+        id: '/',
         name: 'Tathagata',
         short_name: 'Tathagata',
         description: 'Biblioteca personal de conocimiento',
@@ -17,7 +18,7 @@ export default defineConfig({
         start_url: '/',
         theme_color: '#ffffff',
         background_color: '#1b3486',
-        icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
+        icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }, { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }],
       },
       workbox: {
         // Todo se guarda en el dispositivo, incluidos los mapas, para funcionar sin conexión.

@@ -1,3 +1,4 @@
+import { detect } from './install'
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { ROOT, db } from '../db'
@@ -152,4 +153,9 @@ describe('páginas completadas', () => {
     await ops.updatePage(x, { title: 'X2' }); expect((await db.pages.get(x))!.done).toBe(true)
     await ops.deletePage(x); expect(await count()).toEqual({ total: 1, done: 0 })
   })
+})
+
+it('reconoce cada dispositivo, también el iPad que se hace pasar por Mac', () => {
+  const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15'
+  expect([detect(mac, 0), detect(mac, 5), detect('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 10), detect('Mozilla/5.0 (Linux; Android 15) Chrome/140', 5), detect('Mozilla/5.0 (X11; Linux x86_64)', 0)]).toEqual(['mac', 'ipad', 'windows', 'android', 'otro'])
 })

@@ -12,7 +12,7 @@ const TOPICS: Topic[] = [
     ['Apuntar una idea deprisa', ['Pulsa el icono de la nota, arriba, o la tecla N.', 'Escribe y pulsa **Guardar nota**.', 'Cuando quieras, entra en **Notas rápidas** y conviértela en página o añádela a una.']],
     ['Probar con ejemplos', ['Entra en **Ajustes**, la rueda dentada.', 'Pulsa **Añadir páginas** en «Páginas de todo el mundo».', 'Míralas en **Mapa**, **Nodos** y **Tiempo**.'], 'Desde Ajustes también puedes quitar todos los ejemplos. Se borran incluso los que hayas editado.'],
     ['Encontrar algo', ['Escribe en el buscador de arriba. Busca en títulos, textos, álbumes y lugares.', 'Elige un resultado, o **Ver todas las páginas** para combinar la búsqueda con filtros.'], 'En el teclado, Ctrl+K (⌘K en Mac) o la tecla / te llevan al buscador.'],
-    ['Instalarla como aplicación', ['En el ordenador, con Chrome o Edge, pulsa el icono de instalar de la barra de direcciones.', 'En el móvil, abre el menú del navegador o el de compartir y elige añadir a la pantalla de inicio.'], 'Tras la primera visita funciona sin conexión.'],
+    ['Instalarla como aplicación', ['Entra en **Instalar**, en Herramientas.', 'Elige tu dispositivo: Windows, Mac, iPad o Android.', 'Sigue los pasos.'], 'Salvo en Android, la aplicación instalada tiene su propia biblioteca: ahí mismo se explica cómo pasar la tuya.'],
   ] },
   { id: 'paginas', title: 'Páginas', icon: FileText, intro: 'Cada página guarda un tema: texto, imágenes, datos y época.', go: ['/paginas', 'Ir a Páginas'], items: [
     ['Marcar una página como completada', ['Abre la página.', 'Pulsa **Pendiente**, junto a Leer y Editar, y elige **En proceso** o **Completada**.'], 'Todas empiezan pendientes. La portada y cada álbum muestran cuántas llevas.'],

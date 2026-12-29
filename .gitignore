@@ -3,3 +3,9 @@ dist
 .vercel
 *.local
 .DS_Store
+*.p12
+*.jks
+*.keystore
+.gradle
+build/
+!desktop/build/
