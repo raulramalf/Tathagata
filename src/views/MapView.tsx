@@ -14,12 +14,13 @@ import urlTowns from '../geo/towns.json?url'
 import population from '../geo/population.json'
 import namesEs from '../geo/countries-es.json'
 import { COLORS, db, type Place, type Ring, type Scale } from '../db'
-import { NO_FILTER, compare, pageFilter, useAlbums, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
+import { NO_FILTER, compare, pageFilter, useAlbums, useMedia, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
 import { descendantAlbums, deletePlace, linkPlace, savePlace, stylePlace, uid, type ZoneLook } from '../lib/ops'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
 import { normalize } from '../lib/text'
 import { RELIEF_LEGEND, SOURCES, TileLayer, tileZoom, type Layer } from '../lib/tiles'
+import { PagePeek, usePlacePages } from '../PagePeek'
 import { ColorAlpha } from '../ColorAlpha'
 import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
@@ -464,6 +465,10 @@ export function MapView() {
   const region = useMemo(() => { try { return new Intl.DisplayNames('es', { type: 'region' }) } catch { return null } }, [])
   const current = found.map((id) => (places ?? []).find((p) => p.id === id)).filter((p): p is Place => !!p)
   const one = current.length === 1 ? current[0] : null
+  const wide = useMedia('(min-width: 901px)')
+  const [unpeeked, setUnpeeked] = useState('') // lugar cuya vista previa se ha cerrado
+  const here = found.join(), articles = usePlacePages(refs.filter((r) => found.includes(r.placeId)))
+  const peek = tool === 'explorar' && articles.length > 0 && unpeeked !== here && <PagePeek key={here} pages={articles} onClose={() => setUnpeeked(here)} />
   const go = (lon: number, lat: number, z: number) => { flyTo({ lon, lat, k: base() * z }); setQ('') }
   const step = (f: number) => { const [w, h] = size(); handlers.current.zoom([w / 2, h / 2], f) }
 
@@ -481,7 +486,7 @@ export function MapView() {
             {!results.places.length && !results.countries.length && !results.cities.length && <li className="muted">Sin resultados. Prueba con coordenadas, por ejemplo 27.98, 86.92.</li>}
           </ul>}
           {one ? <PlaceCard place={one} refs={refs.filter((r) => r.placeId === one.id)} onAdd={() => setPicking(true)} onForm={() => { setDraft({ ...one }); setForm(true) }}
-              onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onBack={() => setFound([])} pages={pages} albums={albums} />
+              onShape={() => { begin(one.point ? 'punto' : one.rings.length ? 'zona' : 'paises', one) }} onPeek={articles.length && unpeeked === here ? () => setUnpeeked('') : undefined} onBack={() => setFound([])} pages={pages} albums={albums} />
             : <>
               {current.length > 1 && <><h2>En este punto</h2><ul className="list">{current.map((p) => <li key={p.id}><button className="grow" onClick={() => setFound([p.id])}><MapPin color={p.color} />{p.name}</button></li>)}</ul></>}
               {town && !current.length && <div className="spot"><h2>{town[0]}</h2><p>{region?.of(town[4])}{town[3] > 0 && <><br />{count(town[3])} habitantes</>}</p>
@@ -494,6 +499,7 @@ export function MapView() {
                   {!visible.length && <li className="muted">{places?.length ? 'Ningún lugar coincide con el filtro.' : 'Marca un punto, dibuja una zona o elige países con las herramientas del mapa.'}</li>}
                   {visible.length > 100 && <li className="muted">{visible.length - 100} más. Usa la búsqueda.</li>}</ul></>}
             </>}
+          {!wide && peek}
           <h2>Capas</h2>
           <label className="check"><input type="checkbox" checked={c.borders} onChange={(e) => set({ borders: e.target.checked })} />Países actuales</label>
           <label className="check"><input type="checkbox" checked={c.cities} onChange={(e) => set({ cities: e.target.checked })} />Ciudades y pueblos</label>
@@ -531,6 +537,7 @@ export function MapView() {
         <div className="scale" ref={scaleBar} aria-hidden />
         {error && <div className="over"><p className="note">{error}</p></div>}
       </div>
+      {wide && peek}
       {form && draft && (
         <Modal title={places?.some((p) => p.id === draft.id) ? 'Editar lugar' : 'Nuevo lugar'} onClose={() => { setForm(false); if (tool === 'explorar') setDraft(null) }}>
           <form className="stack" onSubmit={async (e) => {
@@ -571,9 +578,9 @@ function ZoneStyle({ value, area, onChange }: { value: ZoneLook; area: boolean; 
   )
 }
 
-function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack }: {
+function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack, onPeek }: {
   place: Place; refs: { id: string; kind: string; refId: string }[]; pages: { id: string; title: string; color: string }[]; albums: { id: string; title: string; color: string }[]
-  onAdd: () => void; onForm: () => void; onShape: () => void; onBack: () => void
+  onAdd: () => void; onForm: () => void; onShape: () => void; onBack: () => void; onPeek?: () => void
 }) {
   const items = refs.map((r) => ({ r, x: (r.kind === 'page' ? pages : albums).find((i) => i.id === r.refId) })).filter((i) => i.x).sort((a, b) => compare(a.x!.title, b.x!.title))
   return (
@@ -585,6 +592,7 @@ function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack 
         <li key={r.id}><Link className="grow" to={r.kind === 'page' ? `/paginas/${x!.id}` : `/albumes/${x!.id}`}>{r.kind === 'page' ? <FileText color={x!.color} /> : <Folder color={x!.color} />}{x!.title || 'Sin título'}</Link>
           <button className="icon" aria-label={`Quitar ${x!.title}`} onClick={() => db.placeRefs.delete(r.id)}><X /></button></li>
       ))}{!items.length && <li className="muted">Sin páginas ni álbumes asociados.</li>}</ul>
+      {onPeek && <button className="btn" onClick={onPeek}><FileText />Ver vista previa</button>}
       <div className="row"><button className="btn primary" onClick={onAdd}><Plus />Asociar</button><button className="btn" onClick={onForm}><Pencil />Editar</button><button className="btn" onClick={onShape}>Cambiar forma</button>
         <button className="icon danger" aria-label="Eliminar lugar" onClick={() => confirm(`¿Eliminar «${place.name}» del mapa? Las páginas y álbumes se conservan.`) && deletePlace(place.id)}><Trash2 /></button></div>
     </div>

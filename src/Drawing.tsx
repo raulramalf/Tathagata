@@ -2,26 +2,27 @@ import { useEffect, useRef, useState } from 'react'
 import { Node } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react'
-import { ArrowUpRight, BringToFront, Circle, Copy, Diamond, MousePointer2, SendToBack, Slash, Square, Trash2, Triangle, Type } from 'lucide-react'
+import { ArrowUpRight, BringToFront, Circle, Copy, Diamond, MousePointer2, Palette, SendToBack, Slash, Square, Trash2, Triangle, Type } from 'lucide-react'
+import { ColorAlpha } from './ColorAlpha'
 import { COLORS } from './db'
 import { uid } from './lib/ops'
 import type { Shape } from './lib/text'
 
-const WIDTH = 800
+const WIDTH = 800, FILL_ALPHA = 0.18
 const TOOLS = [['rect', 'Rectángulo', Square], ['ellipse', 'Elipse', Circle], ['triangle', 'Triángulo', Triangle], ['diamond', 'Rombo', Diamond], ['line', 'Línea', Slash], ['arrow', 'Flecha', ArrowUpRight], ['text', 'Texto', Type]] as const
 const isLine = (s: Pick<Shape, 'type'>) => s.type === 'line' || s.type === 'arrow'
 
 function Figure({ s }: { s: Shape }) {
   const { x, y, w, h } = s
-  const look = { stroke: s.color, strokeWidth: s.width, strokeDasharray: s.dash ? `${s.width * 3} ${s.width * 2.5}` : undefined, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const, fill: s.fill ? s.color : 'transparent', fillOpacity: 0.18 }
+  const look = { stroke: s.color, strokeWidth: s.width, strokeDasharray: s.dash ? `${s.width * 3} ${s.width * 2.5}` : undefined, strokeLinejoin: 'round' as const, strokeLinecap: 'round' as const, strokeOpacity: s.lineAlpha ?? 1, fill: s.fill ? s.fillColor ?? s.color : 'transparent', fillOpacity: s.fillAlpha ?? FILL_ALPHA }
   if (isLine(s)) {
     const a = Math.atan2(h, w), size = 7 + s.width * 3, tip = (d: number) => `${x + w - size * Math.cos(a + d)},${y + h - size * Math.sin(a + d)}`
     const back = s.type === 'arrow' ? size * 0.8 : 0
-    return <>
+    return <g opacity={s.lineAlpha ?? 1}>
       <line x1={x} y1={y} x2={x + w} y2={y + h} stroke="transparent" strokeWidth={22} />
-      <line {...look} x1={x} y1={y} x2={x + w - back * Math.cos(a)} y2={y + h - back * Math.sin(a)} />
+      <line {...look} strokeOpacity={1} x1={x} y1={y} x2={x + w - back * Math.cos(a)} y2={y + h - back * Math.sin(a)} />
       {s.type === 'arrow' && <polygon points={`${x + w},${y + h} ${tip(0.42)} ${tip(-0.42)}`} fill={s.color} />}
-    </>
+    </g>
   }
   return <>
     {s.type === 'rect' && <rect {...look} x={x} y={y} width={w} height={h} rx={6} />}
@@ -30,7 +31,7 @@ function Figure({ s }: { s: Shape }) {
     {s.type === 'diamond' && <polygon {...look} points={`${x + w / 2},${y} ${x + w},${y + h / 2} ${x + w / 2},${y + h} ${x},${y + h / 2}`} />}
     {s.type === 'text' && <rect x={x} y={y} width={w} height={h} fill="transparent" />}
     {(s.text || s.type === 'text') && <foreignObject x={x} y={y + (s.type === 'triangle' ? h * 0.35 : 0)} width={w} height={h * (s.type === 'triangle' ? 0.65 : 1)} pointerEvents="none">
-      <div className="shape-text" style={{ color: s.type === 'text' ? s.color : undefined }}>{s.text || 'Texto'}</div></foreignObject>}
+      <div className="shape-text" style={s.type === 'text' ? { color: s.color, opacity: s.lineAlpha ?? 1 } : undefined}>{s.text || 'Texto'}</div></foreignObject>}
   </>
 }
 
@@ -40,7 +41,8 @@ function DrawingView({ node, updateAttributes, editor, deleteNode }: NodeViewPro
   const [draft, setDraft] = useState<Shape[] | null>(null)
   const [tool, setTool] = useState<Shape['type'] | null>(null)
   const [picked, setPicked] = useState('')
-  const [style, setStyle] = useState({ color: COLORS[0], width: 2, dash: false, fill: true })
+  const [style, setStyle] = useState<Pick<Shape, 'color' | 'width' | 'dash' | 'fill' | 'fillColor' | 'lineAlpha' | 'fillAlpha'>>({ color: COLORS[0], width: 2, dash: false, fill: true })
+  const [colors, setColors] = useState(false)
   const svg = useRef<SVGSVGElement>(null), field = useRef<HTMLInputElement>(null)
   const drag = useRef<{ from: Pt; id: string; mode: 'new' | 'move' | 'start' | 'end'; base: Shape } | null>(null)
   const shapes = draft ?? saved, current = editable ? shapes.find((s) => s.id === picked) : undefined
@@ -52,7 +54,7 @@ function DrawingView({ node, updateAttributes, editor, deleteNode }: NodeViewPro
     if (!join) editor.view.dispatch(closeHistory(editor.state.tr))
     updateAttributes({ shapes: list })
   }
-  const patch = (c: Partial<Shape>) => { const { text: _t, ...look } = c; setStyle({ ...style, ...look }); if (current) save(saved.map((s) => (s.id === picked ? { ...s, ...c } : s)), 'text' in c || 'color' in c) }
+  const patch = (c: Partial<Shape>) => { const { text: _t, ...look } = c; setStyle({ ...style, ...look }); if (current) save(saved.map((s) => (s.id === picked ? { ...s, ...c } : s)), !('width' in c || 'dash' in c || 'fill' in c)) }
   const down = (e: React.PointerEvent) => {
     if (!editable || e.button) return
     const p = at(e), t = e.target as Element, handle = t.getAttribute('data-handle'), id = t.closest('[data-shape]')?.getAttribute('data-shape')
@@ -95,14 +97,14 @@ function DrawingView({ node, updateAttributes, editor, deleteNode }: NodeViewPro
   }
   const remove = () => { save(saved.filter((s) => s.id !== picked)); setPicked('') }
   const order = (front: boolean) => { const rest = saved.filter((s) => s.id !== picked); if (current) save(front ? [...rest, current] : [current, ...rest]) }
-  const look = current ?? style
+  const look = current ?? style, type = current?.type ?? tool
   return (
     <NodeViewWrapper className={editable ? 'drawing on' : 'drawing'} contentEditable={false}>
       {editable && <div className="draw-bar">
         <button type="button" className="icon" title="Seleccionar y mover" aria-label="Seleccionar y mover" aria-pressed={!tool} onClick={() => setTool(null)}><MousePointer2 /></button>
         {TOOLS.map(([t, l, Icon]) => <button type="button" className="icon" key={t} title={l} aria-label={l} aria-pressed={tool === t} onClick={() => { setTool(t); setPicked('') }}><Icon /></button>)}
         <i />
-        <input type="color" value={look.color} title="Color de la forma" aria-label="Color de la forma" onChange={(e) => patch({ color: e.target.value })} />
+        <button type="button" className="btn" aria-expanded={colors} onClick={() => setColors(!colors)}><Palette />Color y transparencia</button>
         <select value={look.width} aria-label="Grosor" onChange={(e) => patch({ width: +e.target.value })}><option value={1}>Fina</option><option value={2}>Media</option><option value={4}>Gruesa</option><option value={8}>Muy gruesa</option></select>
         <label className="check"><input type="checkbox" checked={look.dash} onChange={(e) => patch({ dash: e.target.checked })} />Discontinua</label>
         <label className="check"><input type="checkbox" checked={look.fill} onChange={(e) => patch({ fill: e.target.checked })} />Relleno</label>
@@ -113,6 +115,10 @@ function DrawingView({ node, updateAttributes, editor, deleteNode }: NodeViewPro
           <button type="button" className="icon" title="Enviar al fondo" aria-label="Enviar al fondo" onClick={() => order(false)}><SendToBack /></button>
           <button type="button" className="icon danger" title="Quitar forma" aria-label="Quitar forma" onClick={remove}><Trash2 /></button>
         </>}
+      </div>}
+      {editable && colors && <div className="draw-colors" key={picked || 'nueva'}>
+        <ColorAlpha name={type === 'text' ? 'Texto' : type === 'line' || type === 'arrow' ? 'Línea' : 'Contorno'} color={look.color} alpha={look.lineAlpha ?? 1} onColor={(color) => patch({ color })} onAlpha={(lineAlpha) => patch({ lineAlpha })} />
+        {look.fill && type !== 'text' && type !== 'line' && type !== 'arrow' && <ColorAlpha name="Relleno" color={look.fillColor ?? look.color} alpha={look.fillAlpha ?? FILL_ALPHA} onColor={(fillColor) => patch({ fillColor })} onAlpha={(fillAlpha) => patch({ fillAlpha })} />}
       </div>}
       <svg ref={svg} viewBox={`0 0 ${WIDTH} ${height}`} role="img" aria-label="Dibujo" tabIndex={editable ? 0 : undefined} style={{ cursor: tool ? 'crosshair' : undefined }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setDraft(null) }}

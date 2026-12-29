@@ -330,6 +330,7 @@ a.org-box { display: block } a.org-box:hover { background: var(--soft) } .org-bo
 .draw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px; border-bottom: 1px solid var(--line) } .draw-bar .icon[aria-pressed='true'] { background: var(--blue); color: #fff }
 .draw-bar i { width: 1px; height: 24px; background: var(--line); margin: 0 4px } .draw-bar select { width: auto; min-height: 36px } .draw-bar .check { margin: 0 5px } .draw-bar .shape-field { width: 190px !important; min-height: 36px }
 .draw-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; border-top: 1px solid var(--line); color: var(--dim) } .draw-foot label { display: flex; align-items: center; gap: 10px }
+.draw-colors { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); align-items: start; gap: 8px 20px; padding: 10px 12px; border-bottom: 1px solid var(--line); font-size: 14px }
 .shape-text { height: 100%; display: grid; place-items: center; text-align: center; padding: 6px; font: 500 17px/1.25 var(--sans); overflow-wrap: anywhere; color: var(--ink) }
 .handles rect { fill: none; stroke: var(--blue); stroke-dasharray: 4 4; pointer-events: none } .handles circle { fill: var(--raise); stroke: var(--blue); stroke-width: 3; cursor: grab } .draw-hint { fill: var(--dim); font-size: 18px; pointer-events: none } .drawing.on [data-shape] { cursor: move }
 .comment { background: color-mix(in srgb, #f2b632 26%, transparent); border-bottom: 2px solid #e0a11a; cursor: pointer }
@@ -359,7 +360,16 @@ a.org-box { display: block } a.org-box:hover { background: var(--soft) } .org-bo
 .filters-col { gap: 8px; justify-items: start }
 .spot { display: grid; gap: 10px; background: var(--soft); border-radius: 14px; padding: 14px }
 .spot h2 { font: 700 22px/1.15 var(--serif) }
-.canvas { flex: 1; position: relative; overflow: hidden }
+/* Vista previa de un artículo junto al mapa */
+.peek { flex: none; width: clamp(320px, 30vw, 440px); overflow-y: auto; border-left: 1px solid var(--line); background: var(--bg) }
+.peek-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 18px; background: var(--bg); border-bottom: 1px solid var(--line) } .peek-bar select { flex: 1; min-width: 0 }
+.peek-cover { display: block; width: 100%; height: 210px; object-fit: cover }
+.peek-text { padding: 18px 20px 8px; display: grid; gap: 8px } .peek-text h2 { font: 700 27px/1.2 var(--serif) } .peek-text h2 a { color: inherit } .peek-text .facts { background: var(--soft); border-radius: 10px; padding: 4px 8px; font-size: 14px }
+.peek-doc { min-width: 0 } .peek-doc .prose { font-size: 16px; line-height: 1.6 } .peek-doc .prose :is(h1, h2) { font-size: 20px } .peek-doc :is(.sec-edit, .comments) { display: none } .peek-doc .prose img { max-width: 100%; height: auto }
+.peek-doc.cut { mask-image: linear-gradient(to bottom, #000 calc(100% - 110px), transparent) }
+.peek-go { position: sticky; bottom: 0; padding: 12px 20px; background: var(--bg); border-top: 1px solid var(--line) } .peek-go .btn { width: 100%; justify-content: center }
+.panel .peek { width: auto; border: 1px solid var(--line); border-radius: 12px; overflow: hidden } .panel .peek-go, .panel .peek-bar { position: static }
+.canvas { flex: 1; min-width: 0; position: relative; overflow: hidden }
 .canvas canvas { position: absolute; inset: 0; touch-action: none; cursor: grab }
 .canvas canvas:active { cursor: grabbing }
 .canvas canvas.punto, .canvas canvas.zona, .canvas canvas.paises { cursor: crosshair }

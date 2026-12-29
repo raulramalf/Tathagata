@@ -75,6 +75,12 @@ export function useImage(id?: string) {
   return url
 }
 
+export function useMedia(query: string) {
+  const [on, setOn] = useState(() => matchMedia(query).matches)
+  useEffect(() => { const m = matchMedia(query), f = () => setOn(m.matches); f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [query])
+  return on
+}
+
 export function useDebounced<T>(value: T, ms = 200) {
   const [v, set] = useState(value)
   useEffect(() => { const t = setTimeout(() => set(value), ms); return () => clearTimeout(t) }, [value, ms])

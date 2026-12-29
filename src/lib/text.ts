@@ -23,7 +23,9 @@ const branches = (b: Branch | null | undefined, fn: (b: Branch, depth: number) =
 }
 
 /** Forma de un dibujo. En líneas y flechas, `w` y `h` son el desplazamiento hasta el final. */
-export interface Shape { id: string; type: 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'line' | 'arrow' | 'text'; x: number; y: number; w: number; h: number; color: string; width: number; dash: boolean; fill: boolean; text: string }
+export interface Shape { id: string; type: 'rect' | 'ellipse' | 'triangle' | 'diamond' | 'line' | 'arrow' | 'text'; x: number; y: number; w: number; h: number; color: string; width: number; dash: boolean; fill: boolean; text: string
+  /** Color propio del relleno (si falta, `color`) y opacidades de 0 a 1. */
+  fillColor?: string; lineAlpha?: number; fillAlpha?: number }
 const shapeTexts = (n: JSONContent) => ((n.attrs?.shapes ?? []) as Shape[]).map((s) => s.text).filter(Boolean)
 
 const BLOCKS = new Set(['paragraph', 'heading', 'tableCell', 'tableHeader', 'codeBlock', 'listItem', 'hardBreak'])
