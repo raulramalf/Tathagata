@@ -23,7 +23,7 @@ export async function findArticles(q: string): Promise<Found[]> {
 }
 
 const STOP = /^(Véase también|Notas|Referencias|Bibliografía|Enlaces externos|Notas y referencias|Citas|Referencias y notas|Notas al pie|Fuentes)$/i
-const JUNK = 'style,script,sup.reference,.reference,.mw-editsection,.navbox,.metadata,.VT,.rellink,.hatnote,.noprint,.ambox,.mw-empty-elt,link,meta,.mw-kartographer-map,.reflist,.mw-references-wrap,.toc,.gallery,.thumbcaption .magnify,.navigation-not-searchable'
+const JUNK = '[style*="display:none"],[style*="display: none"],.flagicon,.sortkey,style,script,sup.reference,.reference,.mw-editsection,.navbox,.metadata,.VT,.rellink,.hatnote,.noprint,.ambox,.mw-empty-elt,link,meta,.mw-kartographer-map,.reflist,.mw-references-wrap,.toc,.gallery,.thumbcaption .magnify,.navigation-not-searchable'
 /** Campos de la ficha con interés para fechar el tema. */
 const DATES = /^(periodo|epoca|fecha|fechas|datacion|construccion|fundacion|creacion|siglo|nacimiento|reinado|cronologia|inicio|existencia|duracion|origen)/
 
