@@ -82,5 +82,7 @@ export function onTheme(fn: () => void) {
   const mo = new MutationObserver(fn)
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
   mq.addEventListener('change', fn)
-  return () => { mo.disconnect(); mq.removeEventListener('change', fn) }
+  // Los rótulos del lienzo se repintan cuando termina de cargar la letra.
+  document.fonts.addEventListener('loadingdone', fn)
+  return () => { document.fonts.removeEventListener('loadingdone', fn); mo.disconnect(); mq.removeEventListener('change', fn) }
 }

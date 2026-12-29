@@ -190,7 +190,7 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
 }
 
 const FONTS = [
-  ['', 'Letra de la página'], ['Libertinus Serif', 'Libertinus'], ['Cormorant Garamond', 'Cormorant'], ['system-ui', 'Moderna'],
+  ['', 'Letra de la página'], ['Libertinus Serif', 'Libertinus'], ['Cormorant Garamond', 'Cormorant'], ['Jost Variable', 'Jost'], ['system-ui', 'Moderna'],
   ['Arial', 'Arial'], ['Georgia', 'Georgia'], ['Times New Roman', 'Times'], ['Verdana', 'Verdana'], ['Courier New', 'Courier'],
 ]
 const MARKERS = ['#ffe98a', '#c9ecc4', '#c6dcfb', '#f8cdd8', '#fbd9ae', '#dccff5']

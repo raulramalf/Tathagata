@@ -14,6 +14,7 @@
     "geo": "node scripts/build-geo.mjs && node scripts/build-regions.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/jost": "^6.0.0",
     "@fontsource/cormorant-garamond": "^6.0.1",
     "@fontsource/libertinus-serif": "^6.0.1",
     "@tiptap/core": "^3.35.3",

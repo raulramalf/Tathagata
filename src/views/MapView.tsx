@@ -26,6 +26,7 @@ import { outline, searchOnline, sitesAround, type Guest, type Site } from '../li
 import { PagePeek } from '../PagePeek'
 import { PlaceDeck, usePlaceDeck } from '../PlaceDeck'
 import { pickSlides, validChoice } from '../lib/deck'
+import { FONT } from '../lib/nodeArt'
 import { ColorAlpha } from '../ColorAlpha'
 import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
@@ -245,7 +246,7 @@ export function MapView() {
       return true
     }
     const at = (p: Pt) => { if (!near(p)) return null; const s = proj(p); return s && s[0] > 0 && s[1] > 0 && s[0] < w && s[1] < h ? s : null }
-    const family = 'system-ui, sans-serif'
+    const family = FONT
     for (const p of [...visible].sort((a, b) => +found.includes(b.id) - +found.includes(a.id))) {
       if (p.id === editing?.id) continue
       const on = found.includes(p.id)

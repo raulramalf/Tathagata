@@ -3,7 +3,7 @@ import type { Pt } from './gestures'
 /** Dibujo del atlas de nodos. Solo aspecto: no conoce datos ni posiciones guardadas. */
 export interface Disc { x: number; y: number; r: number }
 export interface Theme { ink: string; dim: string; bg: string; raise: string; line: string }
-export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
+export const FONT = '"Jost Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 
 const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
 const cache = new Map<string, string>()
@@ -68,7 +68,7 @@ export function drawEdge(g: CanvasRenderingContext2D, a: Disc, b: Disc, o: { col
 export function drawPill(g: CanvasRenderingContext2D, text: string, x: number, y: number, o: { s: number; size: number; weight: number; color: string; fill: string; border: string }) {
   g.font = `${o.weight} ${o.size * o.s}px ${FONT}`
   const w = g.measureText(text).width + 16 * o.s, h = (o.size + 9) * o.s
-  g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, h / 2)
+  g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, 3)
   g.fillStyle = o.fill; g.fill(); g.strokeStyle = o.border; g.lineWidth = o.s; g.stroke()
   g.fillStyle = o.color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 0.5 * o.s); g.textBaseline = 'alphabetic'
 }
