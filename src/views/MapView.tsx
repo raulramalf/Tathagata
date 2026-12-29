@@ -13,7 +13,7 @@ import urlCities from '../geo/cities.json?url'
 import urlTowns from '../geo/towns.json?url'
 import population from '../geo/population.json'
 import namesEs from '../geo/countries-es.json'
-import { COLORS, db, type Place, type Ring, type Scale } from '../db'
+import { COLORS, db, type DeckChoice, type Place, type Ring, type Scale } from '../db'
 import { NO_FILTER, compare, pageFilter, useAlbums, useMedia, usePages, usePlaces, usePlacements, type Filter } from '../hooks'
 import { descendantAlbums, deletePlace, linkPlace, savePlace, stylePlace, uid, type ZoneLook } from '../lib/ops'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from '../lib/geo'
@@ -24,7 +24,8 @@ import { SitePeek } from '../SitePeek'
 import { loadNature, loadRegions, regionAt, regionRings, type Nature, type Region } from '../lib/regions'
 import { outline, searchOnline, sitesAround, type Guest, type Site } from '../lib/sites'
 import { PagePeek } from '../PagePeek'
-import { PlaceDeck, usePlaceSlides } from '../PlaceDeck'
+import { PlaceDeck, usePlaceDeck } from '../PlaceDeck'
+import { pickSlides, validChoice } from '../lib/deck'
 import { ColorAlpha } from '../ColorAlpha'
 import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 
@@ -585,10 +586,13 @@ export function MapView() {
   const current = found.map((id) => (places ?? []).find((p) => p.id === id)).filter((p): p is Place => !!p)
   const one = current.length === 1 ? current[0] : null
   const wide = useMedia('(min-width: 901px)')
-  const here = found.join(), slides = usePlaceSlides(refs.filter((r) => found.includes(r.placeId))), reads = slides.filter((x) => x.kind === 'page')
+  const here = found.join(), content = usePlaceDeck(refs.filter((r) => found.includes(r.placeId)))
   /** Tarjeta visible y página abierta al lado, siempre del lugar seleccionado. */
-  const [view, setView] = useState<{ here: string; i: number; read: string; closed: boolean } | null>(null)
+  const [view, setView] = useState<{ here: string; i: number; read: string; closed: boolean; choice?: DeckChoice } | null>(null)
   const look = view?.here === here ? view : { here, i: 0, read: '', closed: false }
+  // La elección se guarda con el lugar; si se han pulsado varios a la vez, solo dura mientras se miran.
+  const choice = validChoice(content, one ? one.deck : look.choice), slides = pickSlides(content, choice), reads = slides.filter((x) => x.kind === 'page')
+  const choose = (deck?: DeckChoice) => { if (one) void db.places.update(one.id, { deck, updatedAt: Date.now() }); setView({ ...look, i: 0, read: '', choice: deck }) }
   const anchor = tool === 'explorar' && !guest && slides.length > 0 && !look.closed && current[0] ? (pressed?.here === here ? pressed.at : centerOf(current[0], geo.low)) : null
   const sitePeek = tool === 'explorar' && guest?.wiki && <SitePeek key={guest.key} site={guest} onClose={() => setGuest(null)} />
   const go = (lon: number, lat: number, z: number) => { flyTo({ lon, lat, k: base() * z }); setQ('') }
@@ -658,7 +662,7 @@ export function MapView() {
             {draft && styling && <div className="line"><ZoneStyle key={draft.id} area={tool !== 'punto'} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} /></div>}
           </>}
         </div>
-        {anchor && <PlaceDeck ref={deck} name={current.map((p) => p.name).join(' · ')} slides={slides} index={look.i} onIndex={(i) => setView({ ...look, i, read: look.read && slides[i].kind === 'page' ? slides[i].id : look.read })}
+        {anchor && <PlaceDeck ref={deck} name={current.map((p) => p.name).join(' · ')} key={here} slides={slides} deck={content} choice={choice} onChoice={choose} index={look.i} onIndex={(i) => setView({ ...look, i, read: look.read && slides[i].kind === 'page' ? slides[i].id : look.read })}
           onRead={wide ? (id) => setView({ ...look, read: id }) : undefined} onEdit={panel ? undefined : () => setPanel(true)} onClose={() => setView({ ...look, closed: true, read: '' })} />}
         <div className="float zoom">
           <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>

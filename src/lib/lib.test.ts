@@ -12,6 +12,7 @@ import world from 'world-atlas/countries-50m.json'
 import cities from '../geo/cities.json'
 import { mainPart, parseCoords, ringContains, ringToPolygon } from './geo'
 import * as ops from './ops'
+import { loadDeck, pickSlides } from './deck'
 import { plainText, toMarkdown } from './text'
 
 const link = (id: string) => ({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Véase Órbita', marks: [{ type: 'pageLink', attrs: { pageId: id } }] }] }] })
@@ -146,6 +147,22 @@ describe('copias de seguridad', () => {
 })
 
 describe('geografía', () => {
+  it('el carrusel de un lugar se puede limitar a uno o varios álbumes', async () => {
+    const [a, b, away] = [await ops.createAlbum({ title: 'A' }), await ops.createAlbum({ title: 'B' }), await ops.createAlbum({ title: 'Ajeno' })]
+    const child = await ops.createAlbum({ title: 'Sub' }, a)
+    const p1 = await ops.createPage({ title: 'Uno' }, child), p3 = await ops.createPage({ title: 'Suelta' })
+    await ops.createPage({ title: 'Dos' }, b)
+    await ops.createPage({ title: 'Fuera' }, away)
+    await ops.place(b, 'page', p1)
+    for (const [k, id] of [['album', a], ['album', b], ['page', p3]] as const) await ops.linkPlace('z', k, id)
+    const deck = await loadDeck(await db.placeRefs.toArray()), titles = (c?: any) => pickSlides(deck, c).map((s) => s.title)
+    expect(titles()).toEqual(['A', 'B', 'Suelta', 'Uno', 'Dos'])
+    expect(titles('albumes')).toEqual(['A', 'B'])
+    expect(titles([a])).toEqual(['Uno'])
+    expect(titles([b, a])).toEqual(['Uno', 'Dos'])
+    expect(deck.albums.map((x) => x.title)).toEqual(['A', 'B', 'Sub'])
+    expect(titles([away])).toEqual(titles())
+  })
   it('una jerarquía se busca y se exporta como lista', () => {
     const doc = { type: 'doc', content: [{ type: 'columns', content: [{ type: 'column', content: [{ type: 'hierarchy', attrs: { tree: { id: '1', text: 'Geb', children: [{ id: '2', text: 'Osiris', children: [] }] } } }] }] }] }
     expect(plainText(doc)).toBe('Geb Osiris')

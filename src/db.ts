@@ -57,6 +57,8 @@ export interface Relation {
 export interface Link { id: string; from: string; to: string; visible: boolean }
 export type Ring = [number, number][]
 export type Scale = 'territorio' | 'localidad' | 'edificio'
+/** Qué recorre el carrusel de un lugar: solo sus álbumes, o las páginas de los álbumes indicados. */
+export type DeckChoice = 'albumes' | string[]
 export interface Place {
   id: string
   name: string
@@ -66,6 +68,8 @@ export interface Place {
   fill?: string
   lineAlpha?: number
   fillAlpha?: number
+  /** Sin valor, el carrusel lo recorre todo. */
+  deck?: DeckChoice
   scale: Scale
   /** Un lugar puede ser un punto, o una zona formada por países y/o trazados propios. */
   point?: [number, number]
