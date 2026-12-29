@@ -8,9 +8,9 @@ import { folderState } from '../lib/folder'
 import { syncRepo } from '../lib/sync'
 import { compare, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
 import { loadDemo } from '../lib/demo'
-import { createAlbum, createPage, pagesInAlbum } from '../lib/ops'
+import { albumProgress, createAlbum, createPage } from '../lib/ops'
 import { useImage } from '../hooks'
-import { fail } from '../ui'
+import { Progress, fail } from '../ui'
 
 export const ago = (t: number) => new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' })
 
@@ -35,12 +35,14 @@ export function Home() {
   if (!pages || !albums || !placements || !places) return null
   const top = placements.filter((p) => p.parentId === ROOT && p.kind === 'album').sort((a, b) => a.order - b.order)
     .flatMap((p) => albums.find((a) => a.id === p.refId) ?? [])
+  const pageMap = new Map(pages.map((p) => [p.id, p]))
   const recent = [...pages].sort((a, b) => b.updatedAt - a.updatedAt || compare(a.title, b.title)).slice(0, 8)
   const newPage = async () => nav(`/paginas/${await createPage()}?editar`)
   return (
     <main className="page"><div className="home">
       <section className="welcome"><h1>Tu biblioteca</h1>
-        <p>{pages.length ? <><Link to="/paginas">{pages.length} páginas</Link>, <Link to="/albumes">{albums.length} álbumes</Link> y <Link to="/mapa">{places.length} lugares</Link>.</> : 'Aquí reunirás tus páginas, ordenadas por temas, conexiones y lugares.'}</p></section>
+        <p>{pages.length ? <><Link to="/paginas">{pages.length} páginas</Link>, <Link to="/albumes">{albums.length} álbumes</Link> y <Link to="/mapa">{places.length} lugares</Link>.</> : 'Aquí reunirás tus páginas, ordenadas por temas, conexiones y lugares.'}</p>
+        {pages.length > 0 && <Progress done={pages.filter((p) => p.done).length} total={pages.length} to="/paginas?estado=pendiente" />}</section>
       <CopyReminder pages={pages.length} />
       <div className="start">
         <button onClick={newPage}><FilePlus /><strong>Crear una página</strong><span>Escribe sobre cualquier tema</span></button>
@@ -63,7 +65,7 @@ export function Home() {
             <ul className="recent">{recent.map((p) => <li key={p.id}><Link to={`/paginas/${p.id}`}>{p.title || 'Sin título'}</Link> <small className="muted">{ago(p.updatedAt)}</small></li>)}</ul></section>
           {favs.length > 0 && <section className="box full"><h2>Favoritos</h2><div className="chips">{favs.map((f) => <Link key={f.kind + f.id} to={f.to}>{f.kind === 'album' ? <Folder color={f.color} /> : <FileText color={f.color} />}{f.title}</Link>)}</div></section>}
           <section className="box full"><h2>Explorar por álbumes</h2>
-            {top.length ? <div className="chips">{top.map((a) => <Link key={a.id} to={`/albumes/${a.id}`}><Folder color={a.color} />{a.title || 'Sin título'}<small className="muted">{pagesInAlbum(a.id, placements).size}</small></Link>)}</div>
+            {top.length ? <div className="chips">{top.map((a) => { const n = albumProgress(a.id, placements, pageMap); return <Link key={a.id} to={`/albumes/${a.id}`}><Folder color={a.color} />{a.title || 'Sin título'}<small className="muted" title={`${n.done} de ${n.total} completadas`}>{n.done}/{n.total}</small></Link> })}</div>
               : <p className="muted">Todavía no hay álbumes. Sirven para reunir páginas del mismo tema.</p>}</section>
           <section className="box full tools"><h2>Herramientas</h2><div className="chips">{TOOLS.map(([to, label, I]) => <Link key={to} to={to}><I />{label}{to === '/repaso' && due > 0 && <small className="muted">{due}</small>}</Link>)}</div></section>
         </div>

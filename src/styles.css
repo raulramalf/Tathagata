@@ -190,6 +190,7 @@ textarea { resize: vertical }
 /* Portada */
 .home { max-width: 1120px; margin: 0 auto }
 .welcome { padding: 14px 0 6px }
+.welcome .progress { margin-top: 12px }
 .welcome p { font-size: 18px; color: var(--dim); margin-top: 6px }
 .start { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin: 18px 0 34px }
 .start > * { display: grid; gap: 2px; align-content: start; text-align: start; padding: 16px; border: 0; border-radius: 4px; background: var(--soft); color: var(--ink); text-decoration: none !important; transition: background .15s }

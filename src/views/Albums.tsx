@@ -6,7 +6,7 @@ import { ROOT, db, type Album, type Page, type Placement } from '../db'
 import { albumTree, compare, locations, useImage, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
 import { albumProgress, createAlbum, createPage, deleteAlbum, dropPlacement, duplicateAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum, setFav } from '../lib/ops'
 import { OrgChart } from '../Chart'
-import { AlbumSelect, Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, fail, FavButton } from '../ui'
+import { AlbumSelect, Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Progress, Side, fail, FavButton } from '../ui'
 import { PageCard } from './Pages'
 
 const STEP = 24
@@ -122,8 +122,7 @@ export function Albums() {
             {album && <>
               {album.description && <p className="lead">{album.description}</p>}
               <div className="row meta">
-                {progress.total ? <span className="progress"><progress value={progress.done} max={progress.total} aria-label="Páginas completadas" /><strong>{progress.done} de {progress.total}</strong> {progress.total === 1 ? 'completada' : 'completadas'}
-                  {progress.done < progress.total && <Link to={`/paginas?album=${id}&estado=pendiente`}>Ver pendientes</Link>}</span> : <span className="muted">Sin páginas</span>}
+                {progress.total ? <Progress {...progress} to={`/paginas?album=${id}&estado=pendiente`} /> : <span className="muted">Sin páginas</span>}
                 <FavButton on={!!album.fav} onChange={(on) => setFav('album', id, on)} />
                 <button className="btn ghost" onClick={() => setModal('editar')}><Pencil />Editar álbum</button>
                 <button className="btn ghost" onClick={async () => { const copy = await duplicateAlbum(id, path.at(-2) ?? ROOT); nav(`${to([...path.slice(0, -1), copy])}?editar`); setModal('editar') }}><Copy />Duplicar</button>

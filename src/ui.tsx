@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { Link } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Circle, CircleCheck, Bookmark, FileText, Folder, Plus, Star, Trash2, X } from 'lucide-react'
@@ -13,6 +14,10 @@ export const fail = (e: unknown) => alert(e instanceof Error ? e.message : Strin
 export const Marked = ({ parts }: { parts: { t: string; hit: boolean }[] }) => <>{parts.map((p, i) => (p.hit ? <mark key={i}>{p.t}</mark> : p.t))}</>
 
 export const Status = ({ done }: { done?: boolean }) => <span className={done ? 'status done' : 'status'}>{done ? <CircleCheck /> : <Circle />}{done ? 'Completada' : 'Pendiente'}</span>
+
+/** Contador de páginas completadas, con enlace a las que faltan. */
+export const Progress = ({ done, total, to }: { done: number; total: number; to: string }) => <span className="progress"><progress value={done} max={total} aria-label="Páginas completadas" /><strong>{done} de {total}</strong> {total === 1 ? 'completada' : 'completadas'}
+  {done < total && <Link to={to}>Ver pendientes</Link>}</span>
 
 export function FavButton({ on, onChange }: { on: boolean; onChange: (on: boolean) => unknown }) {
   return <button className={on ? 'icon fav on' : 'icon fav'} aria-pressed={on} aria-label={on ? 'Quitar de favoritos' : 'Añadir a favoritos'} title={on ? 'Quitar de favoritos' : 'Añadir a favoritos'} onClick={() => onChange(!on)}><Star /></button>
