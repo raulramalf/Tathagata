@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Copy, GitCompare, ListTree, LayoutGrid, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, FolderPlus, Link2, MapPin, Network, Pencil, Plus, Trash2, Unlink } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, ChevronRight, Copy, FolderPlus, GitCompare, LayoutGrid, Link2, ListTree, MapPin, Network, Pencil, Plus, Presentation, Printer, Trash2, Unlink } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { ROOT, db, type Album, type Page, type Placement } from '../db'
 import { albumTree, compare, locations, useImage, useAlbums, usePages, usePlaces, usePlacements } from '../hooks'
-import { createAlbum, createPage, deleteAlbum, dropPlacement, duplicateAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum } from '../lib/ops'
+import { createAlbum, createPage, deleteAlbum, dropPlacement, duplicateAlbum, movePlacement, pagesInAlbum, place, unplace, updateAlbum, setFav } from '../lib/ops'
 import { OrgChart } from '../Chart'
-import { AlbumSelect, Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, fail } from '../ui'
+import { AlbumSelect, Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, fail, FavButton } from '../ui'
 import { PageCard } from './Pages'
 
 const STEP = 24
@@ -122,9 +122,12 @@ export function Albums() {
               {album.description && <p className="lead">{album.description}</p>}
               <div className="row meta">
                 <span className="muted">{pagesInAlbum(id, placements).size} páginas en total</span>
+                <FavButton on={!!album.fav} onChange={(on) => setFav('album', id, on)} />
                 <button className="btn ghost" onClick={() => setModal('editar')}><Pencil />Editar álbum</button>
                 <button className="btn ghost" onClick={async () => { const copy = await duplicateAlbum(id, path.at(-2) ?? ROOT); nav(`${to([...path.slice(0, -1), copy])}?editar`); setModal('editar') }}><Copy />Duplicar</button>
                 {view}{organize}
+                <Link className="btn ghost" to={`/presentar/album/${id}`}><Presentation />Presentar</Link>
+                <Link className="btn ghost" to={`/imprimir/album/${id}`}><Printer />Imprimir o PDF</Link>
                 <Link className="btn ghost" to={`/comparar?a=${id}`}><GitCompare />Comparar</Link>
                 <Link className="btn ghost" to={`/nodos?album=${id}`}><Network />Ver en nodos</Link>
                 {places.filter((p) => refs.some((r) => r.placeId === p.id)).map((p) => <Link key={p.id} className="btn ghost" to={`/mapa?lugar=${p.id}`}><MapPin color={p.color} />{p.name}</Link>)}
@@ -156,7 +159,7 @@ export function Albums() {
             <span className="label">Imagen</span><ImageInput value={album.coverId} onChange={(coverId) => updateAlbum(id, { coverId })} />
             <span className="label">Color</span><Colors value={album.color} onChange={(color) => updateAlbum(id, { color })} />
             <button className="btn ghost danger" onClick={async () => {
-              if (!confirm(`¿Eliminar el álbum «${album.title || 'Sin título'}»? Sus páginas y subálbumes se conservan.`)) return
+              if (!confirm(`¿Eliminar el álbum «${album.title || 'Sin título'}»? Sus páginas y subálbumes se conservan, y podrás recuperarlo desde la papelera.`)) return
               setModal(null); await deleteAlbum(id); nav(to(path.slice(0, -1)))
             }}><Trash2 />Eliminar álbum</button>
           </div>

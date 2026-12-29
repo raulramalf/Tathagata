@@ -1,9 +1,10 @@
 import { strFromU8, strToU8, unzip, zip, type AsyncZippable } from 'fflate'
 import { DEFAULT_RELATIONS, db, type StoredImage } from '../db'
+import { citation } from './sources'
 import { slug, toMarkdown } from './text'
 
 const TABLES = ['pages', 'contents', 'albums', 'placements', 'tags', 'relations', 'relationTypes', 'links',
-  'places', 'placeRefs', 'templates', 'views', 'positions'] as const
+  'places', 'placeRefs', 'templates', 'views', 'positions', 'sources', 'cards'] as const
 type ImageMeta = Omit<StoredImage, 'blob'> & { file: string }
 interface Dump { format: 'tathagata'; version: 1; exportedAt: string; tables: Record<string, any[]>; images: ImageMeta[] }
 
@@ -35,13 +36,14 @@ export async function exportLibrary(): Promise<Blob> {
     taken.add(name)
     paths.set(p.id, `${name}.md`)
   }
+  const books = new Map(tables.sources.map((s) => [s.id, citation(s)]))
   const docs = new Map(tables.contents.map((c) => [c.id, c.doc]))
   const imgPath = (id: string) => `../${meta.find((m) => m.id === id)?.file ?? 'imagenes/desconocida'}`
   for (const p of tables.pages) {
     const head = [`# ${p.title || 'Sin título'}`, p.subtitle && `*${p.subtitle}*`, p.coverId && `![](${imgPath(p.coverId)})`,
-      p.fields.map((f: { name: string; value: string }) => `- **${f.name}:** ${f.value}`).join('\n'), p.notes].filter(Boolean).join('\n\n')
+      p.when && `- **Época:** ${p.when.text}`, p.fields.map((f: { name: string; value: string }) => `- **${f.name}:** ${f.value}`).join('\n'), p.notes].filter(Boolean).join('\n\n')
     const doc = docs.get(p.id)
-    files[`paginas/${paths.get(p.id)}`] = strToU8(`${head}\n\n${doc ? toMarkdown(doc, (id) => paths.get(id), imgPath) : ''}\n`)
+    files[`paginas/${paths.get(p.id)}`] = strToU8(`${head}\n\n${doc ? toMarkdown(doc, (id) => paths.get(id), imgPath, (id) => books.get(id)) : ''}\n`)
   }
   const out = await new Promise<Uint8Array>((ok, no) => zip(files, { level: 6 }, (e, d) => (e ? no(e) : ok(d))))
   return new Blob([out as BlobPart], { type: 'application/zip' })
@@ -70,7 +72,7 @@ export async function importLibrary(file: Blob, mode: 'fusionar' | 'reemplazar')
 
   await db.transaction('rw', db.tables, async () => {
     if (mode === 'reemplazar') {
-      for (const table of db.tables) await table.clear()
+      for (const n of [...TABLES, 'images']) await db.table(n).clear()
       if (!t.relationTypes.length) t.relationTypes = DEFAULT_RELATIONS
     } else {
       // Si ambos lados tienen el mismo elemento, gana la versión más reciente.
@@ -89,6 +91,8 @@ export async function importLibrary(file: Blob, mode: 'fusionar' | 'reemplazar')
       t.tags = t.tags.filter((x) => !remap.has(x.id))
       for (const p of t.pages) p.tagIds = [...new Set(p.tagIds.map((i: string) => remap.get(i) ?? i))]
     }
+    // Al fusionar, el progreso del repaso de este dispositivo no retrocede.
+    if (mode === 'fusionar') { const mine = new Map((await db.cards.toArray()).map((x) => [x.id, x.due])); t.cards = t.cards.filter((x) => (mine.get(x.id) ?? -1) <= x.due) }
     for (const n of TABLES) await db.table(n).bulkPut(t[n])
     await db.images.bulkPut(images)
   })

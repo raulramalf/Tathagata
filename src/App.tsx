@@ -1,15 +1,23 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { HashRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { FilePlus, FileText, FolderTree, Globe, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Waypoints } from 'lucide-react'
+import { BookMarked, FileDown, FilePlus, FileText, Folder, FolderTree, GalleryHorizontalEnd, Globe, History, House, MapPin, Search as SearchIcon, Settings as Gear, Shuffle, Star, Trash2, Waypoints } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
-import { albumTree, useDebounced } from './hooks'
+import { albumTree, compare, useDebounced } from './hooks'
+import { Marked } from './ui'
 import { createPage, searchPages } from './lib/ops'
-import { normalize } from './lib/text'
+import { fragment, normalize, plainText } from './lib/text'
 import { Home } from './views/Home'
 import { Pages } from './views/Pages'
 import { PageView } from './views/PageView'
 import { Albums, Compare } from './views/Albums'
+import { Timeline } from './views/Timeline'
+import { Study } from './views/Study'
+import { Sources } from './views/Sources'
+import { TrashView } from './views/Trash'
+import { Present } from './views/Present'
+import { Print } from './views/Print'
+import { Import } from './views/Import'
 const Nodes = lazy(() => import('./views/Nodes').then((m) => ({ default: m.Nodes })))
 const MapView = lazy(() => import('./views/MapView').then((m) => ({ default: m.MapView })))
 const Settings = lazy(() => import('./views/Settings').then((m) => ({ default: m.Settings })))
@@ -24,7 +32,7 @@ class Guard extends Component<{ children: ReactNode }, { error?: Error }> {
   }
 }
 
-interface Hit { kind: Kind | 'place'; id: string; title: string; sub: string; to: string; color: string }
+interface Hit { kind: Kind | 'place'; id: string; title: string; sub: ReactNode; to: string; color: string }
 function Search() {
   const nav = useNavigate()
   const input = useRef<HTMLInputElement>(null)
@@ -45,12 +53,12 @@ function Search() {
     const n = normalize(term)
     const ids = await searchPages(term, 8)
     const [pages, contents, albums, placements, places] = await Promise.all([db.pages.bulkGet(ids), db.contents.bulkGet(ids), db.albums.toArray(), db.placements.toArray(), db.places.toArray()])
-    const tree = albumTree(albums, placements), word = n.split(/\s+/)[0]
+    const tree = albumTree(albums, placements)
     return [
       ...pages.flatMap((p, j): Hit[] => {
         if (!p) return []
-        const t = contents[j]?.text ?? '', at = t.indexOf(word)
-        return [{ kind: 'page', id: p.id, title: p.title, sub: at > 0 && !normalize(p.title).includes(n) ? `…${t.slice(Math.max(0, at - 30), at + 60)}…` : p.subtitle, to: `/paginas/${p.id}`, color: p.color }]
+        const parts = normalize(p.title).includes(n) ? null : fragment(plainText(contents[j]?.doc), term, 100)
+        return [{ kind: 'page', id: p.id, title: p.title, sub: parts ? <Marked parts={parts} /> : p.subtitle, to: `/paginas/${p.id}`, color: p.color }]
       }),
       ...albums.filter((a) => normalize(`${a.title} ${a.description}`).includes(n)).slice(0, 4).map((a): Hit => ({ kind: 'album', id: a.id, title: a.title, sub: 'Álbum', to: `/albumes/${(tree.find((t) => t.album.id === a.id)?.path ?? [a.id]).join('/')}`, color: a.color })),
       ...places.filter((p) => normalize(`${p.name} ${p.description}`).includes(n)).slice(0, 4).map((p): Hit => ({ kind: 'place', id: p.id, title: p.name, sub: 'Lugar en el mapa', to: `/mapa?lugar=${p.id}`, color: p.color })),
@@ -80,9 +88,20 @@ function Search() {
   )
 }
 
-const NAV = [['/', 'Portada', House], ['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe]] as const
+const NAV = [['/', 'Portada', House], ['/paginas', 'Páginas', FileText], ['/albumes', 'Álbumes', FolderTree], ['/nodos', 'Nodos', Waypoints], ['/mapa', 'Mapa', Globe], ['/tiempo', 'Tiempo', History]] as const
+export const TOOLS = [['/repaso', 'Repaso', GalleryHorizontalEnd], ['/traer', 'Traer contenido', FileDown], ['/fuentes', 'Fuentes', BookMarked], ['/papelera', 'Papelera', Trash2]] as const
+
+/** Páginas y álbumes fijados. */
+export function useFavorites() {
+  return useLiveQuery(async () => {
+    const [pages, albums, placements] = await Promise.all([db.pages.filter((p) => !!p.fav).toArray(), db.albums.toArray(), db.placements.toArray()]), tree = albumTree(albums, placements)
+    return [...albums.filter((a) => a.fav).map((a) => ({ kind: 'album' as Kind, id: a.id, title: a.title || 'Sin título', color: a.color, to: `/albumes/${(tree.find((t) => t.album.id === a.id)?.path ?? [a.id]).join('/')}` })),
+      ...pages.map((p) => ({ kind: 'page' as Kind, id: p.id, title: p.title || 'Sin título', color: p.color, to: `/paginas/${p.id}` }))].sort((a, b) => compare(a.title, b.title))
+  }) ?? []
+}
 
 function Shell() {
+  const favs = useFavorites()
   const nav = useNavigate()
   const { pathname } = useLocation()
   const create = async () => nav(`/paginas/${await createPage()}?editar`)
@@ -104,7 +123,9 @@ function Shell() {
             {NAV.map(([to, label, I]) => <li key={to}><NavLink to={to} end={to === '/'}><I />{label}</NavLink></li>)}
             <li><button onClick={random}><Shuffle />Página aleatoria</button></li>
           </ul></nav>
+          {favs.length > 0 && <nav aria-label="Favoritos"><h2><Star />Favoritos</h2><ul>{favs.slice(0, 12).map((f) => <li key={f.kind + f.id}><NavLink to={f.to} end>{f.kind === 'album' ? <Folder /> : <FileText />}<span className="cut">{f.title}</span></NavLink></li>)}</ul></nav>}
           <div id="side-slot" />
+          <nav aria-label="Herramientas"><h2>Herramientas</h2><ul>{TOOLS.map(([to, label, I]) => <li key={to}><NavLink to={to}><I />{label}</NavLink></li>)}</ul></nav>
         </div>
         <Guard key={pathname.split('/')[1]}><Suspense fallback={<main className="page" />}><Routes>
           <Route path="/" element={<Home />} />
@@ -114,6 +135,13 @@ function Shell() {
           <Route path="/comparar" element={<Compare />} />
           <Route path="/nodos" element={<Nodes />} />
           <Route path="/mapa" element={<MapView />} />
+          <Route path="/tiempo" element={<Timeline />} />
+          <Route path="/repaso" element={<Study />} />
+          <Route path="/fuentes" element={<Sources />} />
+          <Route path="/papelera" element={<TrashView />} />
+          <Route path="/traer" element={<Import />} />
+          <Route path="/presentar/:kind/:id" element={<Present />} />
+          <Route path="/imprimir/:kind/:id" element={<Print />} />
           <Route path="/ajustes" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes></Suspense></Guard>

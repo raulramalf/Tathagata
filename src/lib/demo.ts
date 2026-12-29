@@ -2,6 +2,7 @@ import type { JSONContent } from '@tiptap/core'
 import { db, type Page, type Place } from '../db'
 import { createAlbum, createPage, createRelation, deleteAlbum, deletePage, deletePlace, linkPlace, place, savePlace, saveContent } from './ops'
 import type { Branch } from './text'
+import { parseWhen } from './when'
 
 const P = 'ejemplo-'
 type Inline = string | [text: string, page: string]
@@ -13,21 +14,22 @@ const table = (rows: string[][]): JSONContent => ({ type: 'table', content: rows
 let boxes = 0
 const tree = (t: string, ...children: Branch[]): Branch => ({ id: `caja-${boxes++}`, text: t, children })
 
+const when = (t: string) => parseWhen(t)!
 const PAGES: [id: string, page: Partial<Page>, doc: JSONContent[]][] = [
-  ['ra', { title: 'Ra', subtitle: 'Dios solar del antiguo Egipto', color: '#d99a12', fields: [{ name: 'Centro de culto', value: 'Heliópolis' }, { name: 'Símbolo', value: 'Disco solar' }] }, [
+  ['ra', { title: 'Ra', when: when('siglo XXVIII a. C. - siglo IV'), subtitle: 'Dios solar del antiguo Egipto', color: '#d99a12', fields: [{ name: 'Centro de culto', value: 'Heliópolis' }, { name: 'Símbolo', value: 'Disco solar' }] }, [
     p('Ra es la divinidad solar más importante de la religión egipcia. Se le representa a menudo con cabeza de halcón coronada por el ', ['disco solar', 'disco'], '.'),
     h('El viaje del sol'), p('Durante el día recorre el cielo en su barca; de noche atraviesa el mundo subterráneo, donde se une a ', ['Osiris', 'osiris'], ' antes de renacer al amanecer.'),
     h('Formas del dios'), table([['Momento', 'Forma'], ['Amanecer', 'Jepri'], ['Mediodía', 'Ra'], ['Atardecer', 'Atum']])]],
-  ['osiris', { title: 'Osiris', subtitle: 'Señor del más allá', color: '#1f8a70', fields: [{ name: 'Centro de culto', value: 'Abidos' }] }, [
+  ['osiris', { title: 'Osiris', when: when('siglo XXV a. C. - siglo VI'), subtitle: 'Señor del más allá', color: '#1f8a70', fields: [{ name: 'Centro de culto', value: 'Abidos' }] }, [
     p('Dios de la muerte, la regeneración y la fertilidad. Preside el juicio de los difuntos. Su ciclo de muerte y renacimiento complementa el de ', ['Ra', 'ra'], '.'),
     h('Genealogía'), { type: 'hierarchy', attrs: { tree: tree('Geb y Nut', tree('Osiris e Isis', tree('Horus')), tree('Seth'), tree('Neftis')) } }]],
   ['disco', { title: 'Disco solar', subtitle: 'Símbolo de la luz y del poder divino', color: '#d9442c' }, [
     p('El disco aparece en numerosas culturas como imagen del sol. En Egipto corona a varias divinidades, entre ellas ', ['Ra', 'ra'], '.')]],
-  ['rueda', { title: 'Rueda del dharma', subtitle: 'Dharmachakra', color: '#2450b2' }, [
+  ['rueda', { title: 'Rueda del dharma', when: when('siglo III a. C.'), subtitle: 'Dharmachakra', color: '#2450b2' }, [
     p('Símbolo de la enseñanza de Buda. La rueda de ocho radios suele asociarse con el noble óctuple sendero.')]],
-  ['potala', { title: 'Palacio de Potala', subtitle: 'Lhasa, Tíbet', color: '#a83262', fields: [{ name: 'Construcción', value: 'Desde 1645' }] }, [
+  ['potala', { title: 'Palacio de Potala', when: when('1645'), subtitle: 'Lhasa, Tíbet', color: '#a83262', fields: [{ name: 'Construcción', value: 'Desde 1645' }] }, [
     p('Fue residencia de los dalái lamas. Su nombre remite al monte Potalaka, morada mítica del bodhisattva ', ['Avalokiteshvara', 'avalo'], '.')]],
-  ['avalo', { title: 'Avalokiteshvara', subtitle: 'Bodhisattva de la compasión', color: '#2b8fc0', notes: 'Sánscrito: Avalokiteśvara\nTibetano: Chenrezig\nChino: Guanyin\n\nMantra: Om mani padme hum' }, [
+  ['avalo', { title: 'Avalokiteshvara', when: when('siglo II'), subtitle: 'Bodhisattva de la compasión', color: '#2b8fc0', notes: 'Sánscrito: Avalokiteśvara\nTibetano: Chenrezig\nChino: Guanyin\n\nMantra: Om mani padme hum' }, [
     p('Encarna la compasión de todos los budas. En el Tíbet se le conoce como Chenrezig, y los dalái lamas se consideran manifestaciones suyas.')]],
 ]
 const ALBUMS: [id: string, title: string, color: string, parents: string[], pages: string[]][] = [
@@ -96,9 +98,9 @@ export async function loadArticles({ images = true } = {}) {
         ...(shown.length ? [{ type: 'bulletList', content: shown.map((x) => ({ type: 'listItem', content: [{ type: 'paragraph', content: [text('Imagen: '), link(x.file, file(x.file)), text(`. ${x.by}, ${x.license}.`)] }] })) }] : []),
       ] }
     })
-    for (const a of list) await createPage({ id: P + a.id, title: a.title, subtitle: a.subtitle, color: a.color, fields: a.fields.map(([name, value]) => ({ name, value })), ...(ready.has(a.cover) && { coverId: P_IMG + a.cover }) })
+    for (const a of list) await createPage({ id: P + a.id, title: a.title, subtitle: a.subtitle, color: a.color, ...(a.id === 'antiguoegipto' && { when: when('3150 a. C. - 30 a. C.') }), fields: a.fields.map(([name, value]) => ({ name, value })), ...(ready.has(a.cover) && { coverId: P_IMG + a.cover }) })
     for (const [i, a] of list.entries()) {
-      await saveContent(P + a.id, docs[i])
+      await saveContent(P + a.id, docs[i], false)
       const id = ARTICLE_PLACES[a.id]
       if (!await db.places.get(P + id)) await savePlace(newPlace(id))
       await linkPlace(P + id, 'page', P + a.id)
@@ -112,7 +114,7 @@ export async function loadDemo(options?: { images?: boolean }) {
   await db.transaction('rw', db.tables, async () => {
     for (const [id, page, doc] of PAGES) await createPage({ ...page, id: P + id }, undefined, { type: 'doc', content: doc })
     // Segunda pasada: ahora ya existen todas las páginas enlazadas.
-    for (const [id, , doc] of PAGES) await saveContent(P + id, { type: 'doc', content: doc })
+    for (const [id, , doc] of PAGES) await saveContent(P + id, { type: 'doc', content: doc }, false)
     for (const [id, title, color, parents, pages] of ALBUMS) {
       await createAlbum({ id: P + id, title, color }, parents[0] && P + parents[0])
       for (const x of pages) await place(P + id, 'page', P + x)
@@ -130,7 +132,7 @@ export async function loadDemo(options?: { images?: boolean }) {
 export const demoCount = () => db.pages.where('id').startsWith(P).count()
 
 export async function removeDemo() {
-  for (const id of await db.pages.where('id').startsWith(P).primaryKeys()) await deletePage(id)
-  for (const id of await db.albums.where('id').startsWith(P).primaryKeys()) await deleteAlbum(id)
-  for (const id of await db.places.where('id').startsWith(P).primaryKeys()) await deletePlace(id)
+  for (const id of await db.pages.where('id').startsWith(P).primaryKeys()) await deletePage(id, false)
+  for (const id of await db.albums.where('id').startsWith(P).primaryKeys()) await deleteAlbum(id, false)
+  for (const id of await db.places.where('id').startsWith(P).primaryKeys()) await deletePlace(id, false)
 }

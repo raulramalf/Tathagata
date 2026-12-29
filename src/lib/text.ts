@@ -28,6 +28,34 @@ export interface Shape { id: string; type: 'rect' | 'ellipse' | 'triangle' | 'di
   fillColor?: string; lineAlpha?: number; fillAlpha?: number }
 const shapeTexts = (n: JSONContent) => ((n.attrs?.shapes ?? []) as Shape[]).map((s) => s.text).filter(Boolean)
 
+/** Fragmento del texto original alrededor de la primera palabra encontrada, con las coincidencias señaladas. */
+export function fragment(text: string, query: string, size = 170): { t: string; hit: boolean }[] | null {
+  const words = normalize(query).split(/\s+/).filter(Boolean)
+  if (!words.length) return null
+  // Normalizado letra a letra para que las posiciones correspondan al original.
+  let flat = ''
+  const at: number[] = []
+  for (let i = 0; i < text.length; i++) for (const c of normalize(text[i])) { flat += c; at.push(i) }
+  const hits: [number, number][] = []
+  for (const w of words) for (let i = flat.indexOf(w); i >= 0; i = flat.indexOf(w, i + w.length)) hits.push([at[i], at[i + w.length - 1] + 1])
+  if (!hits.length) return null
+  hits.sort((a, b) => a[0] - b[0])
+  let from = Math.max(0, hits[0][0] - 50)
+  while (from > 0 && text[from - 1] !== ' ') from--
+  const to = Math.min(text.length, from + size)
+  const out = from ? [{ t: '…', hit: false }] : []
+  let pos = from
+  for (const [a, b] of hits) {
+    if (a < pos || b > to) continue
+    if (a > pos) out.push({ t: text.slice(pos, a), hit: false })
+    out.push({ t: text.slice(a, b), hit: true })
+    pos = b
+  }
+  if (pos < to) out.push({ t: text.slice(pos, to), hit: false })
+  if (to < text.length) out.push({ t: '…', hit: false })
+  return out
+}
+
 const BLOCKS = new Set(['paragraph', 'heading', 'tableCell', 'tableHeader', 'codeBlock', 'listItem', 'hardBreak'])
 
 export function plainText(doc: JSONContent | undefined): string {
@@ -35,6 +63,8 @@ export function plainText(doc: JSONContent | undefined): string {
   walk(doc, (n) => {
     if (n.type && BLOCKS.has(n.type)) out += ' '
     if (n.text) out += n.text
+    if (n.type === 'footnote' && n.attrs?.text) out += ` (${n.attrs.text}) `
+    if (n.type === 'media') out += ` ${n.attrs?.name ?? ''}`
     if (n.type === 'drawing') out += ` ${shapeTexts(n).join(' ')}`
     if (n.type === 'hierarchy') branches(n.attrs?.tree, (b) => { out += ` ${b.text}` })
   })
@@ -51,16 +81,24 @@ export function linkedPages(doc: JSONContent | undefined): string[] {
 
 export function usedImages(doc: JSONContent | undefined): string[] {
   const ids: string[] = []
-  walk(doc, (n) => { if (n.type === 'storedImage' && n.attrs?.imageId) ids.push(n.attrs.imageId) })
+  walk(doc, (n) => { if ((n.type === 'storedImage' || n.type === 'media') && n.attrs?.imageId) ids.push(n.attrs.imageId) })
   return ids
+}
+export function usedSources(doc: JSONContent | undefined): string[] {
+  const ids = new Set<string>()
+  walk(doc, (n) => { if (n.type === 'footnote' && n.attrs?.sourceId) ids.add(n.attrs.sourceId) })
+  return [...ids]
 }
 
 export const slug = (s: string) => normalize(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'pagina'
 
 /** Exporta el contenido a Markdown: formato abierto y legible sin la aplicación. */
-export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | undefined, imagePath: (id: string) => string): string {
+export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | undefined, imagePath: (id: string) => string, cite: (id: string) => string | undefined = () => undefined): string {
+  const foot: string[] = []
   const inline = (nodes: JSONContent[] = []): string => nodes.map((n) => {
     if (n.type === 'hardBreak') return '  \n'
+    if (n.type === 'media') return `[${n.attrs?.name || 'Archivo'}](${imagePath(n.attrs?.imageId)})`
+    if (n.type === 'footnote') { foot.push([cite(n.attrs?.sourceId), n.attrs?.text].filter(Boolean).join('. ').replace(/\n+/g, ' ')); return `[^${foot.length}]` }
     if (n.type === 'storedImage') return `![${n.attrs?.alt ?? ''}](${imagePath(n.attrs?.imageId)})`
     let t = n.text ?? ''
     if (!t.trim()) return t
@@ -86,7 +124,7 @@ export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | 
       case 'blockquote': return kids().split('\n').map((l) => `> ${l}`).join('\n')
       case 'codeBlock': return `\`\`\`\n${(n.content ?? []).map((c) => c.text).join('')}\n\`\`\``
       case 'horizontalRule': return '---'
-      case 'storedImage': return inline([n])
+      case 'storedImage': case 'media': return inline([n])
       case 'drawing': return `*[Dibujo${shapeTexts(n).length ? `: ${shapeTexts(n).join(', ')}` : ''}]*`
       case 'hierarchy': { const out: string[] = []; branches(n.attrs?.tree, (b, d) => out.push(`${'  '.repeat(d)}- ${b.text}`)); return out.join('\n') }
       case 'bulletList': return (n.content ?? []).map((li) => `- ${indent((li.content ?? []).map(block).join('\n'), '  ')}`).join('\n')
@@ -101,5 +139,6 @@ export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | 
       default: return kids()
     }
   }
-  return block(doc)
+  const text = block(doc)
+  return foot.length ? `${text}\n\n${foot.map((f, i) => `[^${i + 1}]: ${f}`).join('\n')}` : text
 }

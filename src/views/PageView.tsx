@@ -2,14 +2,17 @@ import { useEffect, useRef, useState } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Eye, EyeOff, MapPin, Pencil, Plus, Trash2, Waypoints, X } from 'lucide-react'
+import { Eye, EyeOff, History as Clock, MapPin, Pencil, Plus, Presentation, Printer, Trash2, Waypoints, X } from 'lucide-react'
 import { db, type Page, type Relation, type Template } from '../db'
 import { albumTree, locations, useAlbums, useImage, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
-import { createRelation, deletePage, linkPlace, place, saveContent, uid, unplace, updatePage } from '../lib/ops'
+import { createRelation, deletePage, linkPlace, place, saveContent, setFav, uid, unplace, updatePage } from '../lib/ops'
 import { plainText, usedImages } from '../lib/text'
 import { Editor } from '../Editor'
 import { ago } from './Home'
-import { Colors, Empty, Field, ImageInput, LiveText, Modal, Picker, Side, TagInput, fail } from '../ui'
+import { History } from '../History'
+import { PageCards } from './Study'
+import { WhenInput } from './Timeline'
+import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, TagInput, fail } from '../ui'
 
 export function PageView() {
   const { id = '' } = useParams()
@@ -17,16 +20,26 @@ export function PageView() {
     const [page, content] = await Promise.all([db.pages.get(id), db.contents.get(id)])
     return { id, page, content }
   }, [id])
+  // Si el contenido cambia por fuera del editor (otra versión, otro dispositivo), se vuelve a abrir.
+  const [turn, setTurn] = useState(0)
+  useEffect(() => {
+    const f = (e: Event) => { if ((e as CustomEvent).detail === id) setTurn((n) => n + 1) }
+    addEventListener('pagina-cambiada', f)
+    return () => removeEventListener('pagina-cambiada', f)
+  }, [id])
+  const [fresh, setFresh] = useState<{ turn: number; doc: JSONContent }>()
+  useEffect(() => { if (turn) db.contents.get(id).then((c) => c && setFresh({ turn, doc: c.doc })) }, [turn])
   if (!data || data.id !== id) return null
   if (!data.page || !data.content) return <main className="page"><Empty title="Esta página ya no existe"><Link className="btn" to="/paginas">Ver todas las páginas</Link></Empty></main>
-  return <Sheet key={id} page={data.page} doc={data.content.doc} />
+  return <Sheet key={`${id}${fresh?.turn ?? 0}`} page={data.page} doc={data.content.doc} first={fresh?.doc} />
 }
 
-function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
+function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSONContent }) {
   const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const editing = params.has('editar')
-  const [initial] = useState(doc)
+  const [initial] = useState(first ?? doc)
+  const [past, setPast] = useState(false)
   const article = useRef<HTMLElement>(null)
   const templates = useTemplates()
   const t = templates.find((x) => x.id === page.templateId) ?? templates[0]
@@ -35,11 +48,12 @@ function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
   const edit = (on: boolean) => setParams(on ? { editar: '' } : {}, { replace: true })
   useEffect(() => { document.title = `${page.title || 'Sin título'} - Tathagata`; return () => { document.title = 'Tathagata' } }, [page.title])
   const remove = async () => {
-    if (!confirm(`¿Eliminar «${page.title || 'Sin título'}» de toda la biblioteca? Se quitará de todos los álbumes, nodos y lugares. No se puede deshacer.`)) return
+    if (!confirm(`¿Eliminar «${page.title || 'Sin título'}» de toda la biblioteca? Podrás recuperarla desde la papelera durante 30 días.`)) return
     await deletePage(page.id)
     nav('/paginas')
   }
-  const list = page.fields.length > 0 && <dl className="facts">{page.fields.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
+  const data = [...(page.when ? [{ name: 'Época', value: page.when.text }] : []), ...page.fields]
+  const list = data.length > 0 && <dl className="facts">{data.map((f, i) => <div key={i}><dt>{f.name}</dt><dd>{f.value}</dd></div>)}</dl>
   const notes = page.notes?.trim() && <div className="notes">{page.notes.trim().split(/\n\s*\n/).map((x, i) => <p key={i}>{x}</p>)}</div>
   const facts = (list || notes) && <>{list}{notes}</>
   const sideCover = t.cover === 'lateral' && cover, sideFacts = t.fields === 'lateral' && facts
@@ -55,6 +69,10 @@ function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
           <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
           <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
           <i />
+          <FavButton on={!!page.fav} onChange={(on) => setFav('page', page.id, on)} />
+          <Link className="btn ghost" to={`/presentar/pagina/${page.id}`} title="Presentar a pantalla completa" aria-label="Presentar"><Presentation /></Link>
+          <Link className="btn ghost" to={`/imprimir/pagina/${page.id}`} title="Imprimir o guardar en PDF" aria-label="Imprimir o guardar en PDF"><Printer /></Link>
+          <button className="btn ghost" title="Versiones anteriores" aria-label="Versiones anteriores" onClick={() => setPast(true)}><Clock /></button>
           <Link className="btn ghost" to={`/nodos?foco=${page.id}`} title="Ver sus conexiones"><Waypoints /><span>Conexiones</span></Link>
           <button className="btn ghost" onClick={remove} title="Eliminar página" aria-label="Eliminar página"><Trash2 /></button>
         </div>
@@ -75,12 +93,15 @@ function Sheet({ page, doc }: { page: Page; doc: JSONContent }) {
       {editing && <aside className="aside" aria-label="Datos de la página">
         <InAlbums page={page} />
         <section><h2>Etiquetas</h2><TagInput value={page.tagIds} onChange={(tagIds) => up({ tagIds })} /></section>
+        <section><h2>Época</h2><WhenInput value={page.when} onChange={(when) => up({ when })} /></section>
         <Facts page={page} up={up} />
         <Appearance page={page} templates={templates} up={up} />
         <Relations page={page} />
         <Links page={page} />
         <Places page={page} />
+        <PageCards page={page} />
       </aside>}
+      {past && <History page={page} onClose={() => setPast(false)} onRestore={() => { setPast(false); dispatchEvent(new CustomEvent('pagina-cambiada', { detail: page.id })) }} />}
     </main>
   )
 }

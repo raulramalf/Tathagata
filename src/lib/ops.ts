@@ -1,5 +1,5 @@
 import type { JSONContent } from '@tiptap/core'
-import { COLORS, ROOT, db, type Album, type Kind, type Page, type Place, type Placement, type Relation } from '../db'
+import { COLORS, ROOT, db, type Album, type Kind, type Page, type Place, type Placement, type Relation, type Trash } from '../db'
 import { linkedPages, normalize, plainText, usedImages } from './text'
 
 export const uid = () => crypto.randomUUID()
@@ -19,20 +19,41 @@ export async function createPage(init: Partial<Page> = {}, albumId?: string, doc
     id: uid(), title: '', subtitle: '', tagIds: [], color: pick(), templateId: 'lamina',
     fields: [], excerpt: '', createdAt: now, updatedAt: now, ...init,
   }
-  await db.transaction('rw', [db.pages, db.contents, db.links, db.placements], async () => {
+  await db.transaction('rw', [db.pages, db.contents, db.links, db.placements, db.versions], async () => {
     await db.pages.add(page)
     await db.contents.add({ id: page.id, doc, text: '' })
-    await saveContent(page.id, doc)
+    await saveContent(page.id, doc, false)
     if (albumId) await place(albumId, 'page', page.id)
   })
   return page.id
 }
 
-export const updatePage = (id: string, changes: Partial<Page>) => db.pages.update(id, { ...changes, updatedAt: Date.now() })
+const EVERY = 10 * 60_000, VERSIONS = 40
+const HEAD = ['title', 'subtitle', 'fields', 'notes', 'coverId', 'when'] as const
+/** Guarda cómo estaba la página antes del cambio, como mucho una vez cada diez minutos. */
+async function snapshot(id: string) {
+  const old = (await db.versions.where('pageId').equals(id).toArray()).sort((a, b) => b.at - a.at)
+  if (old[0] && Date.now() - old[0].at < EVERY) return
+  const [page, content] = await Promise.all([db.pages.get(id), db.contents.get(id)])
+  if (!page || !content || (!page.title && !page.excerpt)) return
+  const { title, subtitle, fields, notes, coverId, when } = page
+  const head = { title, subtitle, fields, notes, coverId, when }
+  if (old[0] && JSON.stringify([old[0].page, old[0].doc]) === JSON.stringify([head, content.doc])) return
+  await db.versions.add({ id: uid(), pageId: id, at: Date.now(), page: head, doc: content.doc })
+  await db.versions.bulkDelete(old.slice(VERSIONS - 1).map((v) => v.id))
+}
 
-export async function saveContent(id: string, doc: JSONContent) {
-  await db.transaction('rw', [db.pages, db.contents, db.links], async () => {
+export const updatePage = (id: string, changes: Partial<Page>, keep = true) => db.transaction('rw', db.pages, db.contents, db.versions, async () => {
+  if (keep && HEAD.some((k) => k in changes)) await snapshot(id)
+  return db.pages.update(id, { ...changes, updatedAt: Date.now() })
+})
+/** Fijar no es editar: no cambia la fecha de modificación. */
+export const setFav = (kind: Kind, id: string, fav: boolean) => (kind === 'page' ? db.pages.update(id, { fav }) : db.albums.update(id, { fav }))
+
+export async function saveContent(id: string, doc: JSONContent, keep = true) {
+  await db.transaction('rw', [db.pages, db.contents, db.links, db.versions], async () => {
     if (!(await db.pages.get(id))) return // eliminada mientras se editaba
+    if (keep) await snapshot(id)
     const text = plainText(doc)
     await db.contents.put({ id, doc, text: normalize(text) })
     await db.pages.update(id, { excerpt: text.slice(0, 220), updatedAt: Date.now() })
@@ -45,8 +66,22 @@ export async function saveContent(id: string, doc: JSONContent) {
   })
 }
 
-export async function deletePage(id: string) {
-  await db.transaction('rw', [db.pages, db.contents, db.links, db.placements, db.relations, db.placeRefs, db.positions], async () => {
+/** Guarda en la papelera las filas que se van a borrar. */
+async function discard(kind: Trash['kind'], refId: string, title: string, rows: Trash['rows']) {
+  await db.trash.put({ id: `${kind}:${refId}`, kind, refId, title, at: Date.now(), rows })
+}
+
+export async function deletePage(id: string, bin = true) {
+  await db.transaction('rw', [db.pages, db.contents, db.links, db.placements, db.relations, db.placeRefs, db.positions, db.cards, db.versions, db.trash], async () => {
+    const page = await db.pages.get(id)
+    if (page && bin) await discard('page', id, page.title, {
+      pages: [page], contents: await db.contents.where('id').equals(id).toArray(), positions: await db.positions.where('id').equals(id).toArray(),
+      links: await db.links.where('from').equals(id).or('to').equals(id).toArray(), relations: await db.relations.where('from').equals(id).or('to').equals(id).toArray(),
+      placements: await db.placements.where('[kind+refId]').equals(['page', id]).toArray(), placeRefs: await db.placeRefs.where('[kind+refId]').equals(['page', id]).toArray(),
+      cards: await db.cards.where('pageId').equals(id).toArray(),
+    })
+    if (!bin) await db.versions.where('pageId').equals(id).delete()
+    await db.cards.where('pageId').equals(id).delete()
     await db.pages.delete(id)
     await db.contents.delete(id)
     await db.positions.delete(id)
@@ -163,8 +198,13 @@ export async function movePlacement(p: Placement, delta: -1 | 1) {
 }
 
 /** Elimina el álbum, no lo que contiene. */
-export async function deleteAlbum(id: string) {
-  await db.transaction('rw', db.albums, db.placements, db.placeRefs, db.positions, async () => {
+export async function deleteAlbum(id: string, bin = true) {
+  await db.transaction('rw', db.albums, db.placements, db.placeRefs, db.positions, db.trash, async () => {
+    const album = await db.albums.get(id)
+    if (album && bin) await discard('album', id, album.title, {
+      albums: [album], positions: await db.positions.where('id').equals(albumNode(id)).toArray(), placeRefs: await db.placeRefs.where('[kind+refId]').equals(['album', id]).toArray(),
+      placements: [...await db.placements.where('parentId').equals(id).toArray(), ...await db.placements.where('[kind+refId]').equals(['album', id]).toArray()],
+    })
     await db.positions.delete(albumNode(id))
     const children = await db.placements.where('parentId').equals(id).toArray()
     await db.albums.delete(id)
@@ -211,8 +251,10 @@ export const stylePlace = (id: string, look: Partial<ZoneLook>) => db.places.upd
 export const linkPlace = (placeId: string, kind: Kind, refId: string) =>
   db.placeRefs.put({ id: placeRefId(placeId, kind, refId), placeId, kind, refId })
 
-export async function deletePlace(id: string) {
-  await db.transaction('rw', db.places, db.placeRefs, async () => {
+export async function deletePlace(id: string, bin = true) {
+  await db.transaction('rw', db.places, db.placeRefs, db.trash, async () => {
+    const x = await db.places.get(id)
+    if (x && bin) await discard('place', id, x.name, { places: [x], placeRefs: await db.placeRefs.where('placeId').equals(id).toArray() })
     await db.places.delete(id)
     await db.placeRefs.where('placeId').equals(id).delete()
   })
@@ -227,10 +269,29 @@ export async function storeImage(file: File) {
   return id
 }
 
+const MEDIA = { audio: /^audio\//, video: /^video\//, pdf: /^application\/pdf$/ }
+export type MediaKind = keyof typeof MEDIA
+const MAX_MEDIA = 200e6
+/** Audio, vídeo y PDF se guardan junto a las imágenes: viajan igual en las copias. */
+export async function storeMedia(file: File) {
+  const kind = (Object.keys(MEDIA) as MediaKind[]).find((k) => MEDIA[k].test(file.type))
+  if (!kind) throw new Error(`«${file.name}» no es un audio, un vídeo ni un PDF.`)
+  if (file.size > MAX_MEDIA) throw new Error(`«${file.name}» ocupa más de 200 MB. Los archivos tan grandes harían muy pesadas las copias.`)
+  const id = uid()
+  await db.images.add({ id, name: file.name, type: file.type, blob: file, createdAt: Date.now() })
+  return { id, kind, name: file.name }
+}
+
 /** Borra imágenes que ya no usa nadie. Respeta las recientes por si se deshace un cambio. */
 export async function collectImages(minAge = 24 * 3600_000) {
-  return db.transaction('rw', db.images, db.pages, db.albums, db.contents, async () => {
+  return db.transaction('rw', [db.images, db.pages, db.albums, db.contents, db.trash, db.versions], async () => {
     const used = new Set<string>()
+    // Lo que se puede recuperar también conserva sus imágenes.
+    await db.versions.each((v) => { usedImages(v.doc).forEach((i) => used.add(i)); if (v.page.coverId) used.add(v.page.coverId) })
+    await db.trash.each((t) => {
+      for (const c of (t.rows.contents ?? []) as { doc: JSONContent }[]) usedImages(c.doc).forEach((i) => used.add(i))
+      for (const p of [...(t.rows.pages ?? []), ...(t.rows.albums ?? [])] as { coverId?: string }[]) if (p.coverId) used.add(p.coverId)
+    })
     await db.contents.each((c) => usedImages(c.doc).forEach((i) => used.add(i)))
     await db.pages.each((p) => { if (p.coverId) used.add(p.coverId) })
     await db.albums.each((a) => { if (a.coverId) used.add(a.coverId) })

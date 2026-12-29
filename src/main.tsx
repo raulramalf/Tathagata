@@ -16,8 +16,13 @@ import '@fontsource/cormorant-garamond/latin-ext-700.css'
 import './styles.css'
 import { App } from './App'
 import { collectImages } from './lib/ops'
+import { purgeOld } from './lib/safety'
+import { startAutoCopy } from './lib/folder'
+import { startSync } from './lib/sync'
 
 navigator.storage?.persist?.().catch(() => {})
-setTimeout(() => collectImages().catch(console.error), 5000)
+setTimeout(() => purgeOld().then(() => collectImages()).catch(console.error), 5000)
+startAutoCopy()
+startSync()
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

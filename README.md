@@ -1,14 +1,16 @@
 # Tathagata
 
-Biblioteca personal de conocimiento. Cuatro maneras de consultar los mismos datos: **Páginas**, **Álbumes**, **Nodos** y **Mapa**.
+Biblioteca personal de conocimiento. Cinco maneras de consultar los mismos datos: **Páginas**, **Álbumes**, **Nodos**, **Mapa** y **Tiempo**.
 
 Funciona en el navegador, sin servidor, cuentas ni IA. Tras la primera visita también funciona sin conexión y se puede instalar como aplicación.
 
 ## Dónde están los datos
 
-En el navegador (IndexedDB). No se envían a ningún sitio, así que **cada navegador, dispositivo y dirección web tiene su propia biblioteca**. Para trasladarla o protegerla, usa *Ajustes → Descargar copia*: un ZIP con `datos.json` (reimportable), las imágenes originales y cada página en Markdown.
+En el navegador (IndexedDB). No se envían a ningún sitio salvo que actives la sincronización, así que **cada navegador, dispositivo y dirección web tiene su propia biblioteca**. Para trasladarla o protegerla, usa *Ajustes → Descargar copia*: un ZIP con `datos.json` (reimportable), las imágenes originales y cada página en Markdown. En Chrome y Edge de escritorio, *Ajustes → Copia automática* la guarda sola en una carpeta.
 
-Única excepción a «sin conexión»: las vistas *Satélite* (la que se abre al principio) y *Relieve* del mapa y las calles al acercarse descargan imágenes de Esri, AWS y OpenStreetMap. Los monumentos cercanos se consultan en Wikipedia, y la búsqueda ampliada en Wikipedia y OpenStreetMap solo al pulsarla. Esos servicios reciben la zona que miras o el texto que buscas, nunca tus páginas ni lugares. Lo ya visto se guarda un mes en el dispositivo; calles y monumentos se desactivan en *Mapa → Capas*.
+**Varios dispositivos (opcional).** *Ajustes → Usar en varios dispositivos* mantiene la biblioteca en un repositorio **privado** de GitHub del propio usuario, con una clave limitada a ese repositorio. La clave se guarda solo en el dispositivo y no entra en las copias. Cada elemento se compara con la última sincronización: editar gana a borrar, entre dos ediciones gana la más reciente y la otra queda en *Versiones anteriores*.
+
+Necesitan conexión, además de la sincronización: las vistas *Satélite* (la que se abre al principio) y *Relieve* del mapa y las calles al acercarse descargan imágenes de Esri, AWS y OpenStreetMap. Los monumentos cercanos se consultan en Wikipedia, y la búsqueda ampliada en Wikipedia y OpenStreetMap solo al pulsarla. *Traer contenido* descarga de Wikipedia y Wikimedia Commons el artículo que elijas. Esos servicios reciben la zona que miras o el texto que buscas, nunca tus páginas ni lugares. Lo ya visto se guarda un mes en el dispositivo; calles y monumentos se desactivan en *Mapa → Capas*.
 
 ## Desarrollo
 
@@ -34,8 +36,12 @@ Usa siempre la dirección principal del proyecto: las direcciones de vista previ
 | --- | --- |
 | `src/db.ts` | Modelo de datos |
 | `src/lib/ops.ts` | Operaciones sobre los datos (única vía para crear, enlazar y borrar) |
-| `src/lib/backup.ts` | Exportación e importación |
-| `src/views/` | La portada, las cuatro secciones y los ajustes |
+| `src/lib/backup.ts`, `folder.ts` | Exportación, importación y copia en carpeta |
+| `src/lib/safety.ts` | Papelera y versiones |
+| `src/lib/merge.ts`, `sync.ts` | Unión de bibliotecas y sincronización por GitHub |
+| `src/lib/when.ts` | Lectura de fechas y épocas |
+| `src/lib/convert.ts`, `wikipedia.ts`, `importers.ts` | Contenido ajeno: HTML, Wikipedia, Word y Markdown |
+| `src/views/` | La portada, las secciones, las herramientas y los ajustes |
 | `src/Editor.tsx` | Editor de contenido |
 
 Principios del modelo:

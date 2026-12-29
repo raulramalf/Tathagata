@@ -1,12 +1,60 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Download, Trash2, Upload } from 'lucide-react'
+import { Download, FolderSync, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { DEFAULT_RELATIONS, db } from '../db'
 import { useRelationTypes, useTags } from '../hooks'
 import { exportLibrary, importLibrary } from '../lib/backup'
 import { articlesMissing, demoCount, loadArticles, removeDemo } from '../lib/demo'
 import { deleteTag } from '../lib/ops'
+import { chooseFolder, folderState, folderSupported, forgetFolder, markCopied, resumeFolder, type FolderState } from '../lib/folder'
+import { connect, disconnect, onSync, syncNow, syncRepo, syncStatus } from '../lib/sync'
 import { Field, LiveText, fail } from '../ui'
+
+function AutoCopy() {
+  const [state, setState] = useState<FolderState>(null), [busy, setBusy] = useState(false)
+  const load = () => folderState().then(setState).catch(() => setState(null))
+  useEffect(() => { load(); addEventListener('copia', load); return () => removeEventListener('copia', load) }, [])
+  const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn() } catch (e) { if ((e as Error).name !== 'AbortError') fail(e) } finally { setBusy(false); load() } }
+  return (
+    <section className="set"><h2>Copia automática</h2>
+      {!folderSupported() ? <p>Este navegador no permite guardar en una carpeta por su cuenta. Funciona en Chrome y Edge de ordenador. Aquí la portada te recordará hacer una copia cada mes.</p>
+        : !state ? <><p>Elige una carpeta del ordenador y la copia se guardará sola un minuto después de cada cambio. Si eliges una de Google Drive, OneDrive o Dropbox, también quedará en tu nube.</p>
+          <button className="btn" disabled={busy} onClick={() => run(chooseFolder)}><FolderSync />Elegir carpeta</button></>
+          : <><p>{state.state === 'activa' ? `Se guarda en la carpeta «${state.name}». Se conservan las 10 últimas copias, una por día.` : `El navegador ha retirado el permiso para la carpeta «${state.name}».`}</p>
+            <div className="row"><button className="btn" disabled={busy} onClick={() => run(resumeFolder)}><FolderSync />{busy ? 'Guardando…' : state.state === 'activa' ? 'Guardar ahora' : 'Volver a activar'}</button><button className="btn ghost" disabled={busy} onClick={() => run(forgetFolder)}>Dejar de copiar</button></div></>}
+    </section>
+  )
+}
+
+function Devices() {
+  const [, tick] = useState(0), repo = useLiveQuery(async () => (await syncRepo()) ?? '')
+  const [form, setForm] = useState({ repo: '', token: '' }), [busy, setBusy] = useState(false)
+  useEffect(() => onSync(() => tick((n) => n + 1)), [])
+  const s = syncStatus()
+  if (repo === undefined) return null
+  return (
+    <section className="set" id="dispositivos"><h2>Usar en varios dispositivos</h2>
+      {repo ? <>
+        <p>Conectada a <a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">{repo}</a>. Se sincroniza al abrir la aplicación y tras cada cambio.</p>
+        <p role="status" className={s.state === 'error' ? 'danger' : 'muted'}>{s.text}{s.state === 'lista' && s.at ? `, ${new Date(s.at).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : ''}</p>
+        <div className="row"><button className="btn" disabled={s.state === 'trabajando'} onClick={() => syncNow().catch(() => {})}><RefreshCw />Sincronizar ahora</button>
+          <button className="btn ghost" onClick={() => confirm('¿Desconectar este dispositivo? Tu biblioteca se queda aquí y también en GitHub.') && disconnect()}>Desconectar</button></div>
+      </> : <>
+        <p>Es opcional. Tu biblioteca se guarda en un repositorio privado de tu cuenta de GitHub, y cada dispositivo que conectes la mantiene al día.</p>
+        <details><summary>Cómo prepararlo (una sola vez)</summary><ol className="steps">
+          <li><a href="https://github.com/new?name=mi-biblioteca&visibility=private" target="_blank" rel="noreferrer">Crea un repositorio</a> vacío y márcalo como <b>Private</b>. No uses el del código de la aplicación.</li>
+          <li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">Crea una clave</a>. En «Repository access» elige <b>Only select repositories</b> y marca solo ese repositorio.</li>
+          <li>En «Permissions», añade <b>Contents</b> con <b>Read and write</b>. Genera la clave y cópiala.</li>
+          <li>Pega aquí los dos datos. En los demás dispositivos solo tienes que repetir este paso.</li></ol></details>
+        <form className="stack wide" onSubmit={async (e) => { e.preventDefault(); setBusy(true); try { await connect(form); setForm({ repo: '', token: '' }) } catch (err) { fail(err instanceof TypeError ? new Error('No hay conexión con GitHub.') : err) } finally { setBusy(false) } }}>
+          <Field label="Repositorio"><input value={form.repo} placeholder="usuario/mi-biblioteca" autoComplete="off" autoCapitalize="none" onChange={(e) => setForm({ ...form, repo: e.target.value })} /></Field>
+          <Field label="Clave"><input type="password" value={form.token} autoComplete="off" onChange={(e) => setForm({ ...form, token: e.target.value })} /></Field>
+          <div className="row"><button className="btn primary" disabled={busy || !form.repo.trim() || !form.token.trim()}>{busy ? s.text || 'Conectando…' : 'Conectar'}</button></div></form>
+        <p className="muted">La clave se guarda solo en este dispositivo. Dale acceso únicamente a ese repositorio. Los archivos de más de 70 MB no se sincronizan.</p>
+      </>}
+    </section>
+  )
+}
 
 export function Settings() {
   const [busy, setBusy] = useState('')
@@ -29,7 +77,7 @@ export function Settings() {
     const url = URL.createObjectURL(await exportLibrary()), day = new Date().toLocaleDateString('sv')
     Object.assign(document.createElement('a'), { href: url, download: `tathagata-${day}.zip` }).click()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
-    localStorage.setItem('ultima-copia', day); setLast(day)
+    markCopied(); setLast(day)
     return 'Copia descargada.'
   })
   const load = (mode: 'fusionar' | 'reemplazar') => async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -42,7 +90,7 @@ export function Settings() {
     <main className="page narrow">
       <header className="head"><h1>Ajustes</h1></header>
       <section className="set"><h2>Tus datos</h2>
-        <p>Todo se guarda en este navegador y no se envía a ningún servidor. Otro navegador, dispositivo o dirección web tendrá su propia biblioteca vacía: usa las copias para trasladarla.</p>
+        <p>Todo se guarda en este navegador y no se envía a ningún servidor, salvo que actives la sincronización de abajo. Otro navegador, dispositivo o dirección web empieza con una biblioteca vacía.</p>
         {counts && <p>{counts.paginas} páginas, {counts.albumes} álbumes, {counts.relaciones} relaciones, {counts.lugares} lugares y {counts.imagenes} imágenes{info.used ? ` (${(info.used / 1e6).toFixed(1).replace('.', ',')} MB en uso, mapas incluidos)` : ''}.</p>}
         <p>{last ? `Última copia: ${last}.` : 'Todavía no has hecho ninguna copia.'} {info.safe === false && 'El navegador podría borrar los datos si falta espacio: haz copias con frecuencia.'}</p>
         <div className="row">
@@ -53,6 +101,8 @@ export function Settings() {
         <p role="status">{busy || msg}</p>
         <p className="muted">La copia es un ZIP abierto: datos en JSON, imágenes originales y cada página en Markdown.</p>
       </section>
+      <AutoCopy />
+      <Devices />
       {noArticles && <section className="set"><h2>Artículos de muestra</h2><p>Añade dos artículos largos de Wikipedia, «Himalaya» y «Antiguo Egipto», con sus fotos y su zona en el mapa. No cambia nada de lo que ya tienes.</p>
         <button className="btn" onClick={() => run('Añadiendo artículos…', async () => { await loadArticles(); return 'Artículos añadidos. Los verás en Páginas y al pulsar sus zonas en el mapa.' })}>Añadir artículos</button></section>}
       {!!demo && <section className="set"><h2>Ejemplos</h2><p>Hay {demo} páginas de ejemplo en la biblioteca.</p>

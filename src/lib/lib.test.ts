@@ -119,11 +119,11 @@ describe('copias de seguridad', () => {
   it('recupera todo, incluidas las imágenes', async () => {
     await loadDemo({ images: false })
     const id = await ops.storeImage(new File([new Uint8Array([1, 2, 250])], 'a.png', { type: 'image/png' }))
-    const before = await Promise.all(db.tables.filter((t) => t.name !== 'images').map((t) => t.toArray()))
+    const before = await Promise.all(db.tables.filter((t) => !['images', 'versions'].includes(t.name)).map((t) => t.toArray()))
     const zip = await exportLibrary()
     for (const t of db.tables) await t.clear()
     await importLibrary(zip, 'reemplazar')
-    expect(await Promise.all(db.tables.filter((t) => t.name !== 'images').map((t) => t.toArray()))).toEqual(before)
+    expect(await Promise.all(db.tables.filter((t) => !['images', 'versions'].includes(t.name)).map((t) => t.toArray()))).toEqual(before)
     expect([...new Uint8Array(await (await db.images.get(id))!.blob.arrayBuffer())]).toEqual([1, 2, 250])
   })
   it('al fusionar gana la versión más reciente y no se pierde lo local', async () => {

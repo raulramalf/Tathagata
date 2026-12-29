@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { geoArea, geoCentroid, geoContains, geoDistance, geoGraticule, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo'
+import { placeSpans, axis, fromAxis, yearLabel } from '../lib/when'
+import { WhenInput } from './Timeline'
 import { feature } from 'topojson-client'
 import type { Topology } from 'topojson-specification'
 import type { Feature, Geometry, MultiPolygon, Polygon } from 'geojson'
-import { FileText, Folder, Globe, Hand, Landmark, Map as MapIcon, MapPin, Minus, Mountain, Palette, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
+import { FileText, Folder, Globe, Hand, History, Landmark, Map as MapIcon, MapPin, Minus, Mountain, Palette, PenTool, Pencil, Plus, SlidersHorizontal, Trash2, Undo2, X } from 'lucide-react'
 import url110 from 'world-atlas/countries-110m.json?url'
 import url50 from 'world-atlas/countries-50m.json?url'
 import url10 from 'world-atlas/countries-10m.json?url'
@@ -33,13 +35,15 @@ import { Field, FilterFields, Modal, Picker, SavedViews, fail } from '../ui'
 interface Country { id: string; name: string; geometry: Geometry; center: Pt; radius: number; /** Rótulo y tamaño de la parte principal. */ label: Pt; size: number; pop?: number; density?: number }
 type City = [name: string, lon: number, lat: number, pop: number, cc: string, original?: string]
 interface Cam { lon: number; lat: number; k: number }
-interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; base: Base; detail: boolean; regions: boolean; nature: boolean; sites: boolean; cam: Cam }
+interface Config { filter: Filter; flat: boolean; borders: boolean; cities: boolean; base: Base; detail: boolean; regions: boolean; nature: boolean; sites: boolean; cam: Cam
+  /** Año mostrado (sin valor, todas las épocas) y si se ven los lugares sin fecha. */
+  year?: number; undated: boolean }
 type Base = 'mapa' | 'satelite' | 'relieve' | 'poblacion'
 type Tool = 'explorar' | 'punto' | 'zona' | 'paises'
 type Draft = Omit<Place, 'createdAt' | 'updatedAt'>
 /** Se abre en satélite, o en la última vista que se haya elegido. */
 const savedBase = (): Base => { const b = localStorage.getItem('mapa-vista') as Base | null; return b && ['mapa', 'satelite', 'relieve', 'poblacion'].includes(b) ? b : 'satelite' }
-const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: savedBase(), detail: true, regions: true, nature: true, sites: true, cam: { lon: 60, lat: 25, k: 0 } }
+const START: Config = { filter: NO_FILTER, flat: false, borders: true, cities: true, base: savedBase(), detail: true, regions: true, nature: true, sites: true, undated: true, cam: { lon: 60, lat: 25, k: 0 } }
 const MAX = 40_000_000
 const BASES: [Base, string][] = [['mapa', 'Mapa'], ['satelite', 'Satélite'], ['relieve', 'Relieve'], ['poblacion', 'Población']]
 /** Habitantes por km²: límite superior de cada tramo y su color. */
@@ -102,7 +106,9 @@ export function MapView() {
   const set = (x: Partial<Config>) => setC((o) => ({ ...o, ...x }))
   useEffect(() => { memory = c }, [c])
 
-  const visible = useMemo(() => {
+  const spans = useMemo(() => placeSpans(places ?? [], refs, pages), [places, refs, pages])
+  const ages = useMemo(() => { const all = [...spans.values()].flat().map(axis); return all.length ? [Math.min(...all), Math.max(...all)] : null }, [spans])
+  const filtered = useMemo(() => {
     if (!c.filter.albumId && !c.filter.tagIds.length) return places ?? []
     const ok = pageFilter(c.filter, placements)
     const inside = c.filter.albumId && !c.filter.tagIds.length ? descendantAlbums(c.filter.albumId, placements) : new Set<string>()
@@ -110,6 +116,7 @@ export function MapView() {
     const ids = new Set(refs.filter((r) => (r.kind === 'page' ? good.has(r.refId) : inside.has(r.refId))).map((r) => r.placeId))
     return (places ?? []).filter((p) => ids.has(p.id))
   }, [places, pages, placements, refs, c.filter])
+  const visible = useMemo(() => (c.year === undefined ? filtered : filtered.filter((p) => { const s = spans.get(p.id); return s ? s[0] <= c.year! && s[1] >= c.year! : c.undated })), [filtered, spans, c.year, c.undated])
 
   /* ---------- Lienzo ---------- */
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -668,7 +675,15 @@ export function MapView() {
         <div className="float zoom">
           <button className="icon" aria-label="Acercar" onClick={() => step(1.7)}><Plus /></button><button className="icon" aria-label="Alejar" onClick={() => step(1 / 1.7)}><Minus /></button>
           <button className="icon" aria-label={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} title={c.flat ? 'Ver como globo' : 'Ver como mapa plano'} onClick={() => set({ flat: !c.flat })}>{c.flat ? <Globe /> : <MapIcon />}</button>
+          <button className="icon" aria-pressed={c.year !== undefined} aria-label="Ver por épocas" title="Ver por épocas" onClick={() => set({ year: c.year === undefined ? fromAxis(ages ? Math.round((ages[0] + ages[1]) / 2) : new Date().getFullYear()) : undefined })}><History /></button>
         </div>
+        {c.year !== undefined && <div className="float era">
+          {ages ? <><div className="row"><strong className="grow">{yearLabel(c.year)}</strong><small className="muted">{visible.length === 1 ? '1 lugar' : `${visible.length} lugares`}</small><button className="icon" aria-label="Ver todas las épocas" title="Ver todas las épocas" onClick={() => set({ year: undefined })}><X /></button></div>
+            <input type="range" min={ages[0]} max={Math.max(ages[0] + 1, ages[1])} value={axis(c.year)} aria-label="Año" aria-valuetext={yearLabel(c.year)} onChange={(e) => set({ year: fromAxis(+e.target.value) })} />
+            <div className="row ends"><small>{yearLabel(fromAxis(ages[0]))}</small><i className="grow" /><small>{yearLabel(fromAxis(ages[1]))}</small></div>
+            <label className="check"><input type="checkbox" checked={c.undated} onChange={(e) => set({ undated: e.target.checked })} />Mostrar también los que no tienen fecha</label></>
+            : <div className="row"><p className="grow">Para usar las épocas, pon fecha a un lugar o a sus páginas.</p><button className="icon" aria-label="Cerrar" onClick={() => set({ year: undefined })}><X /></button></div>}
+        </div>}
         <div className="float bases"><div className="seg" role="group" aria-label="Tipo de mapa">{BASES.map(([b, l]) => <button key={b} className={c.base === b ? 'on' : ''} aria-pressed={c.base === b} onClick={() => { localStorage.setItem('mapa-vista', b); set({ base: b }) }}>{l}</button>)}</div></div>
         {c.base === 'poblacion' && <div className="legend"><b>Habitantes por km²</b>{DENSITY.map(([max, color], i) => <span key={color}><i style={{ background: color }} />{i === 0 ? 'Menos de 10' : max === Infinity ? 'Más de 500' : `${DENSITY[i - 1][0]} a ${max}`}</span>)}<span><i style={{ background: NO_DATA }} />Sin datos</span></div>}
         {c.base === 'relieve' && <div className="legend"><b>Altitud</b>{RELIEF_LEGEND.map(({ m, color }) => <span key={m}><i style={{ background: color }} />{m ? `${count(m)} m` : 'Nivel del mar'}</span>)}</div>}
@@ -689,6 +704,7 @@ export function MapView() {
           }}>
             <Field label="Nombre"><input autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
             <Field label="Descripción (opcional)"><textarea rows={2} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Field>
+            <div className="field"><span>Época (opcional)</span><WhenInput label="Época del lugar" value={draft.when} onChange={(when) => setDraft((x) => x && { ...x, when })} /></div>
             {draft.point && <Field label="Escala: decide a qué distancia aparece su nombre"><select value={draft.scale} onChange={(e) => setDraft({ ...draft, scale: e.target.value as Scale })}>{Object.entries(SCALES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>}
             <ZoneStyle area={!!(draft.countries.length || draft.rings.length)} value={draft} onChange={(look) => setDraft((x) => x && { ...x, ...look })} />
             <div className="row"><button className="btn primary">Guardar lugar</button></div>
@@ -740,7 +756,7 @@ function PlaceCard({ place, refs, pages, albums, onAdd, onForm, onShape, onBack,
       ))}{!items.length && <li className="muted">Sin páginas ni álbumes asociados.</li>}</ul>
       {onPeek && <button className="btn" onClick={onPeek}><FileText />Ver contenido en el mapa</button>}
       <div className="row"><button className="btn primary" onClick={onAdd}><Plus />Asociar</button><button className="btn" onClick={onForm}><Pencil />Editar</button><button className="btn" onClick={onShape}>Cambiar forma</button>
-        <button className="icon danger" aria-label="Eliminar lugar" onClick={() => confirm(`¿Eliminar «${place.name}» del mapa? Las páginas y álbumes se conservan.`) && deletePlace(place.id)}><Trash2 /></button></div>
+        <button className="icon danger" aria-label="Eliminar lugar" onClick={() => confirm(`¿Eliminar «${place.name}» del mapa? Las páginas y álbumes se conservan, y podrás recuperarlo desde la papelera.`) && deletePlace(place.id)}><Trash2 /></button></div>
     </div>
   )
 }

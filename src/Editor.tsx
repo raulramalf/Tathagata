@@ -12,13 +12,14 @@ import Highlight from '@tiptap/extension-highlight'
 import {
   MessageSquarePlus, Shapes, Baseline, ChevronDown, Columns2, IndentDecrease, IndentIncrease, ListTree, PaintBucket, Plus, RemoveFormatting, Rows3,
   AlignCenter, AlignJustify, AlignLeft, AlignRight, Bold, Code, FileSymlink, Highlighter, ImagePlus, Italic, Link2, List, ListOrdered,
-  Minus, Quote, Redo2, Strikethrough, Table2, Underline, Undo2,
+  Minus, Paperclip, Quote, Superscript, Redo2, Strikethrough, Table2, Underline, Undo2,
 } from 'lucide-react'
 import { COLORS } from './db'
 import { Drawing } from './Drawing'
 import { Comment, CommentForm, CommentList, commentTarget } from './Comments'
 import { useImage } from './hooks'
-import { storeImage } from './lib/ops'
+import { storeImage, storeMedia } from './lib/ops'
+import { Footnote, MediaNode, NoteForm, NoteList, useEditable } from './Notes'
 import { BlockStyle, Column, Columns, Hierarchy, insertAfter, newHierarchy, setColumns } from './nodes'
 import { Picker, fail } from './ui'
 
@@ -37,11 +38,11 @@ const PageLink = Mark.create({
 
 const SIZES = { pequena: 'Pequeña', media: 'Media', completa: 'Completa' }
 function ImageView({ node, updateAttributes, editor, selected, deleteNode }: NodeViewProps) {
-  const url = useImage(node.attrs.imageId)
+  const url = useImage(node.attrs.imageId), editable = useEditable(editor)
   return (
     <NodeViewWrapper as="figure" className={`img ${node.attrs.size}${selected ? ' sel' : ''}`} data-drag-handle>
       {url ? <img src={url} alt={node.attrs.alt} /> : <div className="img-missing">Imagen no disponible</div>}
-      {editor.isEditable ? (
+      {editable ? (
         <div className="img-tools" contentEditable={false}>
           <input value={node.attrs.alt} placeholder="Pie de imagen" aria-label="Pie de imagen" onChange={(e) => updateAttributes({ alt: e.target.value })} />
           <select value={node.attrs.size} aria-label="Tamaño" onChange={(e) => updateAttributes({ size: e.target.value })}>
@@ -94,6 +95,28 @@ const SectionEdit = Extension.create<{ onEdit: (pos: number) => void }>({
   },
 })
 
+/** Extensiones del contenido: las mismas para escribir, leer, imprimir y presentar. */
+const contentExtensions = () => [
+  StarterKit.configure({ link: { openOnClick: false, defaultProtocol: 'https' } }),
+  PageLink, ImageNode, MediaNode, Footnote, TableKit.configure({ table: { resizable: true } }), TextStyle, Color, FontFamily, FontSize,
+  Highlight.configure({ multicolor: true }), BlockStyle, Column, Columns, Hierarchy, Drawing, Comment,
+  TextAlign.configure({ types: ['heading', 'paragraph'] }),
+]
+
+/** Contenido de solo lectura, sin herramientas ni comentarios. */
+export function Reader({ doc, notes = true }: { doc: JSONContent; notes?: boolean }) {
+  const editor = useEditor({ extensions: contentExtensions(), content: doc, editable: false, editorProps: { attributes: { class: 'prose' } } })
+  return <div className="editor-box"><EditorContent editor={editor} />{notes && <NoteList editor={editor} editable={false} />}</div>
+}
+
+async function insertMedia(editor: TEditor, files: Iterable<File>) {
+  for (const f of files) {
+    try {
+      const { id, kind, name } = await storeMedia(f)
+      insertAfter(editor, { type: 'media', attrs: { imageId: id, kind, name } })
+    } catch (e) { fail(e) }
+  }
+}
 async function insertImages(editor: TEditor, files: Iterable<File>) {
   for (const f of files) {
     try {
@@ -103,6 +126,7 @@ async function insertImages(editor: TEditor, files: Iterable<File>) {
   }
 }
 const imagesIn = (dt: DataTransfer | null) => [...(dt?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+const mediaIn = (dt: DataTransfer | null) => [...(dt?.files ?? [])].filter((f) => /^(audio|video)\/|^application\/pdf$/.test(f.type))
 
 export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; editable: boolean; onSave: (doc: JSONContent) => unknown; onEdit: () => void }) {
   const jump = useRef<number>(undefined)
@@ -111,6 +135,7 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
   const [picking, setPicking] = useState(false)
   const [commenting, setCommenting] = useState<[number, number] | null>(null)
   const [note, setNote] = useState('')
+  const [noting, setNoting] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const pending = useRef<JSONContent>(undefined)
   const save = useRef(onSave)
@@ -122,11 +147,8 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
   const editorRef = useRef<TEditor>(null)
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ link: { openOnClick: false, defaultProtocol: 'https' } }),
+      ...contentExtensions(),
       SectionEdit.configure({ onEdit: (pos) => { jump.current = pos; edit.current() } }),
-      PageLink, ImageNode, TableKit.configure({ table: { resizable: true } }), TextStyle, Color, FontFamily, FontSize,
-      Highlight.configure({ multicolor: true }), BlockStyle, Column, Columns, Hierarchy, Drawing, Comment,
-      TextAlign.configure({ types: ['heading', 'paragraph'] }),
       Placeholder.configure({ placeholder: 'Escribe aquí. Teclea [[ para enlazar otra página.' }),
     ],
     content: doc,
@@ -151,16 +173,18 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
         return true
       },
       handleDrop: (_v, e) => {
-        const files = imagesIn(e.dataTransfer)
-        if (!files.length || !editorRef.current) return false
+        const files = imagesIn(e.dataTransfer), media = mediaIn(e.dataTransfer)
+        if (!(files.length + media.length) || !editorRef.current) return false
         e.preventDefault()
         insertImages(editorRef.current, files)
+        insertMedia(editorRef.current, media)
         return true
       },
     },
   })
   editorRef.current = editor
   useEffect(() => { if (!editable) flush(); editor.setEditable(editable, false)
+    editor.view.dispatch(editor.state.tr) // las imágenes y archivos cambian de aspecto entre leer y editar
     if (editable && jump.current) { editor.chain().focus(jump.current).scrollIntoView().run(); jump.current = undefined }
   }, [editor, editable])
   useEffect(() => {
@@ -169,14 +193,16 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
   }, [])
 
   return (
-    <>
-      {editable && <Toolbar editor={editor} onLinkPage={() => setPicking(true)} onComment={() => setCommenting(commentTarget(editor))} />}
+    <div className="editor-box">
+      {editable && <Toolbar editor={editor} onNote={() => setNoting(true)} onLinkPage={() => setPicking(true)} onComment={() => setCommenting(commentTarget(editor))} />}
       <EditorContent editor={editor} onClick={(e) => {
         const id = (e.target as HTMLElement).closest?.('[data-comment]')?.getAttribute('data-comment') ?? ''
         setNote(id)
         if (id && !editable) document.querySelector(`[data-note-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }} />
+      <NoteList editor={editor} editable={editable} />
       <CommentList editor={editor} active={note} />
+      {noting && <NoteForm editor={editor} onClose={() => setNoting(false)} />}
       {commenting && <CommentForm editor={editor} range={commenting} onClose={() => setCommenting(null)} />}
       {picking && (
         <Picker title="Enlazar una página" kinds={['page']} onClose={() => setPicking(false)} onPick={(_k, id, title) => {
@@ -185,7 +211,7 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
           else editor.chain().focus().setMark('pageLink', mark.attrs).run()
         }} />
       )}
-    </>
+    </div>
   )
 }
 
@@ -228,7 +254,7 @@ function Swatches({ colors, names, value, clear, onPick }: { colors: string[]; n
   )
 }
 
-function Toolbar({ editor, onLinkPage, onComment }: { editor: TEditor; onLinkPage: () => void; onComment: () => void }) {
+function Toolbar({ editor, onLinkPage, onComment, onNote }: { editor: TEditor; onNote: () => void; onLinkPage: () => void; onComment: () => void }) {
   const s = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -305,9 +331,12 @@ function Toolbar({ editor, onLinkPage, onComment }: { editor: TEditor; onLinkPag
       <i />
       {B('Enlazar una página', FileSymlink, () => (s.pageLink ? run().extendMarkRange('pageLink').unsetMark('pageLink').run() : onLinkPage()), s.pageLink)}
       {B('Comentar', MessageSquarePlus, onComment, s.comment, !s.canComment)}
+      {B('Nota al pie o fuente', Superscript, onNote)}
       {B('Enlace web', Link2, setLink, s.link)}
       <label className="icon" title="Insertar imagen"><ImagePlus /><input type="file" accept="image/*" multiple hidden aria-label="Insertar imagen"
         onChange={async (e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; await insertImages(editor, f) }} /></label>
+      <label className="icon" title="Insertar audio, vídeo o PDF"><Paperclip /><input type="file" accept="audio/*,video/*,application/pdf" multiple hidden aria-label="Insertar audio, vídeo o PDF"
+        onChange={async (e) => { const f = [...(e.target.files ?? [])]; e.target.value = ''; await insertMedia(editor, f) }} /></label>
       {B('Insertar tabla', Table2, () => run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), s.table)}
       <Menu label="Dividir en columnas" icon={<Columns2 />} on={s.columns}>{(close) => ([[2, 'Dos columnas'], [3, 'Tres columnas'], [1, 'Sin columnas']] as const).map(([n, l]) =>
         <button type="button" className="item" key={n} disabled={n === 1 && !s.columns} onClick={() => { setColumns(editor, n); close() }}>{l}</button>)}</Menu>

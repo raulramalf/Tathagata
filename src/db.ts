@@ -17,9 +17,14 @@ export interface Page {
   /** Texto libre que acompaña a la imagen en el lateral. */
   notes?: string
   excerpt: string
+  /** Fecha o época, para la línea del tiempo. */
+  when?: When
+  fav?: boolean
   createdAt: number
   updatedAt: number
 }
+/** Periodo: el texto tal como se escribió y los años que abarca. Los años a. C. son negativos. */
+export interface When { text: string; from: number; to: number }
 export interface Content {
   id: string
   doc: JSONContent
@@ -32,6 +37,7 @@ export interface Album {
   description: string
   color: string
   coverId?: string
+  fav?: boolean
   createdAt: number
   updatedAt: number
 }
@@ -75,6 +81,8 @@ export interface Place {
   point?: [number, number]
   countries: string[]
   rings: Ring[]
+  /** Sin valor, su época es la de sus páginas. */
+  when?: When
   createdAt: number
   updatedAt: number
 }
@@ -99,6 +107,12 @@ export interface SavedView {
   config: unknown
   createdAt: number
 }
+/** Elemento eliminado, con todo lo necesario para devolverlo a su sitio. */
+export interface Trash { id: string; kind: Kind | 'place'; refId: string; title: string; at: number; rows: Record<string, unknown[]> }
+export interface Version { id: string; pageId: string; at: number; page: Pick<Page, 'title' | 'subtitle' | 'fields' | 'notes' | 'coverId' | 'when'>; doc: JSONContent }
+export interface Source { id: string; type: 'libro' | 'articulo' | 'web' | 'otro'; title: string; authors: string; year: string; publisher: string; url: string; createdAt: number }
+/** Tarjeta de repaso. `step` es el intervalo actual en días. */
+export interface Card { id: string; pageId: string; q: string; a: string; due: number; step: number; ease: number; createdAt: number }
 export interface Position { id: string; x: number; y: number }
 
 export class Library extends Dexie {
@@ -116,6 +130,12 @@ export class Library extends Dexie {
   templates!: Table<Template, string>
   views!: Table<SavedView, string>
   positions!: Table<Position, string>
+  trash!: Table<Trash, string>
+  versions!: Table<Version, string>
+  sources!: Table<Source, string>
+  cards!: Table<Card, string>
+  /** Ajustes de este dispositivo; no se copian ni se sincronizan. */
+  kv!: Table<{ key: string; value: any }, string>
 
   constructor(name = 'tathagata') {
     super(name)
@@ -135,6 +155,7 @@ export class Library extends Dexie {
       views: 'id, section',
       positions: 'id',
     })
+    this.version(2).stores({ trash: 'id, at', versions: 'id, pageId', sources: 'id', cards: 'id, pageId, due', kv: 'key' })
     this.on('populate', () => {
       this.relationTypes.bulkAdd(DEFAULT_RELATIONS)
     })
