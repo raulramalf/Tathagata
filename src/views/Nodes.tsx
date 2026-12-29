@@ -6,7 +6,7 @@ import { Crosshair, EyeOff, GitCompare, Maximize, Minus, Pin, Plus, SlidersHoriz
 import { ROOT, db } from '../db'
 import { NO_FILTER, albumTree, compare, imageUrl, pageFilter, useAlbums, usePages, usePlacements, useRelationTypes, useTags, type Filter } from '../hooks'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
-import { FONT, drawBadges, drawEdge, drawGrid, drawNode, drawPill, shade, type Theme } from '../lib/nodeArt'
+import { FONT, drawEdge, drawGrid, drawNode, drawPill, shade, thumbnail, type Theme } from '../lib/nodeArt'
 import { albumNode, descendantAlbums, pagesInAlbum } from '../lib/ops'
 import { matchRank, normalize } from '../lib/text'
 import { Empty, FilterFields, SavedViews } from '../ui'
@@ -30,7 +30,7 @@ interface Config {
 }
 const START: Config = { filter: NO_FILTER, offAlbums: [], only: [], albumNodes: true, offTypes: [], links: 'elegidos', isolated: true, group: 'album', offGroups: [], hidden: [], focus: '', depth: 1, cam: { x: 0, y: 0, k: 1 } }
 interface SavedConfig extends Config { positions: Record<string, Pt> }
-interface Item { id: string; kind: 'page' | 'album'; title: string; coverId?: string; color: string; badges: string[]; group: string; r: number }
+interface Item { id: string; kind: 'page' | 'album'; title: string; coverId?: string; color: string; group: string; r: number }
 interface N extends SimulationNodeDatum { id: string; item: Item; r: number; x: number; y: number }
 interface E { source: N; target: N; color: string; directed: boolean; label: string; dashed: boolean; bend: number; member?: boolean }
 const LIMIT = 500
@@ -117,8 +117,8 @@ export function Nodes() {
     const total = shownPages.length
     if (total > LIMIT) shownPages = shownPages.sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0)).slice(0, LIMIT)
     const colors = new Map([...albumList, ...tagList].map((x) => [x.id, x.color]))
-    const paint = (gs: string[], own: string) => ({ color: colors.get(gs[0]) ?? (c.group === 'etiqueta' ? '#7c88a6' : own), badges: gs.slice(1).map((g) => colors.get(g) ?? '#7c88a6'), group: gs[0] ?? '' })
-    const list = shownPages.map((p): Item => ({ id: p.id, kind: 'page', title: p.title, coverId: p.coverId, r: 17 + Math.min(17, 3.2 * Math.sqrt(degree.get(p.id) ?? 0)), ...paint(groupsOf(p), p.color) }))
+    const paint = (gs: string[], own: string) => ({ color: colors.get(gs[0]) ?? (c.group === 'etiqueta' ? '#7c88a6' : own), group: gs[0] ?? '' })
+    const list = shownPages.map((p): Item => ({ id: p.id, kind: 'page', title: p.title, coverId: p.coverId, r: 23 + Math.min(15, 3.2 * Math.sqrt(degree.get(p.id) ?? 0)), ...paint(groupsOf(p), p.color) }))
 
     // Los álbumes también son nodos, unidos a lo que contienen. En el entorno de una página estorbarían.
     if (c.albumNodes && !c.focus) {
@@ -126,7 +126,7 @@ export function Nodes() {
       for (const n of tree) if (usable(n.album.id) && inside.get(n.album.id)?.some((id) => on.has(id))) n.path.filter(usable).forEach((id) => keep.add(id))
       for (const a of albumList) if (keep.has(a.id)) {
         const gs = tops.get(albumNode(a.id)) ?? []
-        list.push({ id: albumNode(a.id), kind: 'album', title: a.title, r: 23 + Math.min(13, 2 * Math.sqrt(counts.get(a.id) ?? 0)), ...paint(c.group === 'album' ? gs : [], a.color), color: c.group === 'album' ? colors.get(gs[0]) ?? a.color : a.color, badges: [] })
+        list.push({ id: albumNode(a.id), kind: 'album', title: a.title, coverId: a.coverId, r: 28 + Math.min(13, 2 * Math.sqrt(counts.get(a.id) ?? 0)), ...paint(c.group === 'album' ? gs : [], a.color), color: c.group === 'album' ? colors.get(gs[0]) ?? a.color : a.color })
       }
       const color = new Map(list.map((x) => [x.id, x.color]))
       for (const p of placements) if (keep.has(p.parentId) && (p.kind === 'page' ? on.has(p.refId) : keep.has(p.refId)))
@@ -153,16 +153,16 @@ export function Nodes() {
     return shown.current.nodes.findLast((n) => Math.hypot(n.x - x, n.y - y) < n.r + slack)
   }
 
-  const pictures = useRef(new Map<string, HTMLImageElement>())
+  const pictures = useRef(new Map<string, HTMLCanvasElement | null>())
   const picture = (id?: string) => {
     if (!id) return
-    let img = pictures.current.get(id)
-    if (!img) {
-      pictures.current.set(id, img = new Image())
-      img.onload = () => redraw()
-      imageUrl(id).then((u) => { if (u) img!.src = u })
+    if (!pictures.current.has(id)) {
+      pictures.current.set(id, null)
+      const img = new Image()
+      img.onload = () => { if (img.naturalWidth) pictures.current.set(id, thumbnail(img)); redraw() }
+      imageUrl(id).then((u) => { if (u) img.src = u })
     }
-    return img
+    return pictures.current.get(id) ?? undefined
   }
 
   const draw = () => {
@@ -193,8 +193,7 @@ export function Nodes() {
     }
     for (const n of ns) {
       g.globalAlpha = fade(near.has(n.id))
-      drawNode(g, n, { title: n.item.title, color: n.item.color, book: n.item.kind === 'album', image: picture(n.item.coverId), k, active: n.id === selected || n.id === connect || n.id === hover.current, theme })
-      if (n.item.badges.length) drawBadges(g, n, n.item.badges, k, theme)
+      drawNode(g, n, { color: n.item.color, album: n.item.kind === 'album', image: picture(n.item.coverId), k, active: n.id === selected || n.id === connect || n.id === hover.current, theme })
     }
     g.globalAlpha = 1
     for (const { e, at } of captions) drawPill(g, e.label, ...at, { s, size: 12, weight: 500, color: theme.ink, fill: theme.raise, border: tone(e.color) })

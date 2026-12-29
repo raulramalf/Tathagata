@@ -4,7 +4,6 @@ import type { Pt } from './gestures'
 export interface Disc { x: number; y: number; r: number }
 export interface Theme { ink: string; dim: string; bg: string; raise: string; line: string }
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
-const SERIF = '"Libertinus Serif", Georgia, serif'
 
 const rgb = (hex: string) => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255] }
 const cache = new Map<string, string>()
@@ -20,13 +19,6 @@ export function shade(hex: string, t: number) {
   return out
 }
 
-/** Inicial significativa: «El viaje» → V, «Palacio de Potala» → P. */
-export function initial(title: string) {
-  const words = title.trim().split(/\s+/)
-  const w = words.length > 1 && /^(el|la|los|las|un|una|the)$/i.test(words[0]) ? words[1] : words[0]
-  return ([...(w ?? '')].find((c) => /[\p{L}\p{N}]/u.test(c)) ?? '·').toUpperCase()
-}
-
 /** Trama de puntos de fondo: da referencia al desplazarse y acercarse. */
 export function drawGrid(g: CanvasRenderingContext2D, w: number, h: number, cam: { x: number; y: number; k: number }, color: string) {
   let step = 32 * cam.k
@@ -37,35 +29,18 @@ export function drawGrid(g: CanvasRenderingContext2D, w: number, h: number, cam:
   for (let x = ox; x < w; x += step) for (let y = oy; y < h; y += step) g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5)
 }
 
-export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { title: string; color: string; book?: boolean; image?: HTMLImageElement; k: number; active: boolean; theme: Theme }) {
-  const { x, y, r } = n, { color, k, theme } = o, alpha = g.globalAlpha
-  // Las páginas son discos; los álbumes, librillos.
-  const circle = (radius: number, dy = 0) => {
-    g.beginPath()
-    if (o.book) { const d = radius - r, w = r * 0.8 + d, h = r * 0.98 + d; g.roundRect(x - w, y - h + dy, w * 2, h * 2, r * 0.2 + Math.max(0, d)) } else g.arc(x, y + dy, radius, 0, 7)
-  }
+export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { color: string; album?: boolean; image?: CanvasImageSource; k: number; active: boolean; theme: Theme }) {
+  const { x, y, r } = n, { color, k, theme } = o
+  const circle = (radius: number) => { g.beginPath(); g.arc(x, y, radius, 0, 7) }
   const simple = r * k < 8 // de lejos basta un punto limpio
-  if (o.active) { circle(r + 9); g.globalAlpha = alpha * 0.18; g.fillStyle = color; g.fill(); g.globalAlpha = alpha }
-  if (!simple) { circle(r + 2.5, 2.5); g.globalAlpha = alpha * 0.12; g.fillStyle = '#0a0d1c'; g.fill(); g.globalAlpha = alpha }
   // El aro del color del fondo separa el nodo de las líneas que pasan por detrás.
   circle(r + (simple ? 1.5 : 2.5)); g.fillStyle = theme.raise; g.fill()
   circle(r)
   if (simple) { g.fillStyle = color; g.fill(); return }
-  const light = g.createLinearGradient(x, y - r, x, y + r)
-  light.addColorStop(0, shade(color, 0.14)); light.addColorStop(1, shade(color, -0.1))
-  g.fillStyle = light; g.fill()
-  if (o.book) { g.save(); g.clip(); g.fillStyle = shade(color, -0.3); g.fillRect(x - r * 0.8, y - r, r * 0.27, r * 2); g.restore() }
-  const img = o.image
-  if (img?.complete && img.naturalWidth) {
-    const s = Math.min(img.naturalWidth, img.naturalHeight)
-    g.save(); circle(r - 2.5); g.clip()
-    g.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, x - r, y - r, r * 2, r * 2)
-    g.restore()
-  } else {
-    g.fillStyle = '#fff'; g.font = `700 ${r * (o.book ? 0.98 : 1.08)}px ${SERIF}`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'
-    const m = g.measureText(initial(o.title)) // centrado óptico según la letra
-    g.fillText(initial(o.title), o.book ? x + r * 0.13 : x, y + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2)
-  }
+  // Círculo simple: la imagen lo llena; sin imagen, color pleno en los álbumes y más claro en las páginas.
+  g.fillStyle = o.album ? color : shade(color, 0.5); g.fill()
+  if (o.image) { g.save(); g.clip(); g.drawImage(o.image, x - r, y - r, r * 2, r * 2); g.restore() }
+  circle(r - 0.75); g.strokeStyle = color; g.lineWidth = o.album ? 2.5 : 1.5; g.stroke()
   if (o.active) { circle(r + 4.5); g.strokeStyle = color; g.lineWidth = 2; g.stroke() }
 }
 
@@ -98,13 +73,12 @@ export function drawPill(g: CanvasRenderingContext2D, text: string, x: number, y
   g.fillStyle = o.color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 0.5 * o.s); g.textBaseline = 'alphabetic'
 }
 
-/** Puntos en el borde del nodo: uno por cada grupo al que pertenece. */
-export function drawBadges(g: CanvasRenderingContext2D, n: Disc, colors: string[], k: number, theme: Theme) {
-  if (n.r * k < 8) return
-  const list = colors.slice(0, 5), size = 5, step = (size * 2 + 3) / n.r
-  list.forEach((color, i) => {
-    const a = -Math.PI / 4 + (i - (list.length - 1) / 2) * step
-    g.beginPath(); g.arc(n.x + Math.cos(a) * (n.r + 1), n.y + Math.sin(a) * (n.r + 1), size, 0, 7)
-    g.fillStyle = color; g.fill(); g.strokeStyle = theme.raise; g.lineWidth = 2; g.stroke()
-  })
+/** Recorta la imagen a un cuadrado pequeño: así cientos de iconos se dibujan sin perder fluidez. */
+export function thumbnail(img: HTMLImageElement, size = 256) {
+  const c = document.createElement('canvas'), side = Math.min(img.naturalWidth, img.naturalHeight)
+  c.width = c.height = size
+  const g = c.getContext('2d')!
+  g.imageSmoothingQuality = 'high'
+  g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size)
+  return c
 }
