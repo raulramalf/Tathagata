@@ -1,0 +1,49 @@
+# Crea, instala y prueba el programa en un equipo. Lo usa escritorio.yml.
+name: Crear programa
+on:
+  workflow_call:
+    inputs:
+      equipo: { type: string, required: true }
+permissions:
+  contents: read
+jobs:
+  crear:
+    runs-on: ${{ inputs.equipo }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run dist
+        working-directory: desktop
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false', GH_TOKEN: '${{ github.token }}' }
+      - name: Instalar y abrir (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process desktop/dist/Tathagata-Windows.exe -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter Tathagata.exe | Select-Object -First 1
+          if (!$exe) { throw 'No se ha instalado' }
+          $p = Start-Process $exe.FullName -ArgumentList '--comprobar' -PassThru -Wait -RedirectStandardOutput salida.txt
+          Get-Content salida.txt
+          if ($p.ExitCode -ne 0) { throw "Código $($p.ExitCode)" }
+      - name: Instalar y abrir (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach desktop/dist/Tathagata-Mac.dmg -mountpoint /tmp/tathagata -nobrowse
+          cp -R /tmp/tathagata/Tathagata.app /tmp/Tathagata.app
+          codesign --verify --deep --strict /tmp/Tathagata.app
+          lipo -archs /tmp/Tathagata.app/Contents/MacOS/Tathagata
+          /tmp/Tathagata.app/Contents/MacOS/Tathagata --comprobar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          path: |
+            desktop/dist/Tathagata-*
+            desktop/dist/latest.yml
+          if-no-files-found: error
