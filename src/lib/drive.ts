@@ -84,12 +84,22 @@ export async function leaveDrive() {
 /* ---------- Archivos ---------- */
 
 class NeedsPermission extends Error {}
+/** Google atiende lo mismo en dos direcciones. Si una red o un bloqueador corta la primera, se usa la segunda. */
+const HOSTS = ['https://www.googleapis.com/', 'https://content.googleapis.com/']
+let host = 0
 async function call(c: Config, url: string, init: RequestInit = {}) {
-  const r = await fetch(url, { ...init, cache: 'no-store', headers: { Authorization: `Bearer ${c.token}`, ...(init.headers as Record<string, string>) } })
+  const send = () => fetch(url.startsWith(HOSTS[0]) ? HOSTS[host] + url.slice(HOSTS[0].length) : url, { ...init, cache: 'no-store', headers: { Authorization: `Bearer ${c.token}`, ...(init.headers as Record<string, string>) } })
+  let r: Response
+  try { r = await send() } catch (e) {
+    // Solo se repite aquí lo que no cambia nada en Drive; el resto lo repite la sincronización entera, tras mirar qué llegó.
+    if (!navigator.onLine || (init.method ?? 'GET') !== 'GET') throw e
+    host = 1 - host
+    r = await send()
+  }
   if (r.ok) return r
   if (r.status === 401) { await save({ token: undefined, until: undefined }); throw new NeedsPermission() }
   const why = await r.text().catch(() => '')
-  throw new HttpError(r.status, /accessNotConfigured|SERVICE_DISABLED/.test(why) ? 'Falta activar «Google Drive API» en tu proyecto de Google. Es el paso 2 de la preparación.'
+  throw new HttpError(r.status, /accessNotConfigured|SERVICE_DISABLED/.test(why) ? 'Falta activar «Google Drive API» en tu proyecto de Google: en console.cloud.google.com, busca esa API y pulsa «Habilitar».'
     : /storageQuotaExceeded/.test(why) ? 'No queda espacio en tu Google Drive.'
       : r.status === 429 || /rateLimit/i.test(why) ? 'Google pide esperar un poco. Se volverá a intentar.' : `Google Drive ha respondido con un error (${r.status}).`)
 }
@@ -114,7 +124,7 @@ async function put(c: Config, folder: string, name: string, blob: Blob, old?: st
     body: JSON.stringify({ ...(old ? {} : { name, parents: [folder] }), ...(equipo && { appProperties: { equipo } }) }),
   })
   const to = start.headers.get('Location')
-  if (!to?.startsWith('https://www.googleapis.com/')) throw new Error('Google Drive no ha aceptado el archivo.')
+  if (!to || !HOSTS.some((h) => to.startsWith(h))) throw new Error('Google Drive no ha aceptado el archivo.')
   await call(c, to, { method: 'PUT', body: blob })
 }
 async function get(c: Config, id: string) {
@@ -234,13 +244,13 @@ export function driveNow(): Promise<void> {
         tell({ state: 'listo', text: 'Todo al día', at: Date.now(), devices })
         break
       } catch (e) {
-        // 409: el usuario ha cambiado algo durante el proceso.
-        if (i >= 4 || !(e instanceof HttpError) || ![409, 429, 500, 503].includes(e.status)) throw e
+        // 409: el usuario ha cambiado algo durante el proceso. TypeError: se ha cortado la conexión.
+        if (i >= 4 || !(e instanceof TypeError ? navigator.onLine : e instanceof HttpError && [409, 429, 500, 502, 503].includes(e.status))) throw e
         await new Promise((ok) => setTimeout(ok, 700 * (i + 1)))
       }
     } catch (e) {
       if (e instanceof NeedsPermission) return tell({ state: 'permiso', text: 'Google pide confirmar el acceso cada cierto tiempo. Pulsa «Sincronizar ahora».' })
-      const text = e instanceof TypeError ? 'Sin conexión. Se volverá a intentar.' : (e as Error).message
+      const text = e instanceof TypeError ? (navigator.onLine ? 'Se corta la conexión con Google Drive. Se volverá a intentar en un minuto. Si sigue igual, puede que un bloqueador de anuncios, un antivirus, una VPN o la red estén bloqueando googleapis.com.' : 'Sin conexión. Se volverá a intentar al recuperarla.') : (e as Error).message
       tell({ state: e instanceof WrongKey ? 'clave' : 'error', text })
       throw new Error(text)
     }
@@ -248,10 +258,13 @@ export function driveNow(): Promise<void> {
   return running
 }
 
-export async function startDrive(wait = 45_000) {
+export async function startDrive(wait = 45_000, retry = 60_000) {
   addEventListener('storage', (e) => { if (e.key === 'drive-vuelta' && e.newValue) readAnswer() })
-  const quiet = () => { if (navigator.onLine) driveNow().catch(() => {}) }
   let timer: ReturnType<typeof setTimeout> | undefined, last = Date.now()
+  const quiet = () => { if (navigator.onLine) driveNow().catch(() => {}) }
+  // Tras un error se insiste cada minuto, también si se pulsó el botón a mano.
+  let again: ReturnType<typeof setTimeout> | undefined
+  onDrive(() => { clearTimeout(again); if (status.state === 'error') again = setTimeout(quiet, retry) })
   onDataChange(() => { if (running) return; clearTimeout(timer); timer = setTimeout(quiet, wait) })
   addEventListener('online', quiet)
   document.addEventListener('visibilitychange', () => {

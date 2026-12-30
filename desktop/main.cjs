@@ -25,7 +25,7 @@ let win = null
 // Las mismas protecciones que la web: solo se ejecuta el código incluido y solo se conecta a los servicios conocidos.
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://*.wikimedia.org https://*.wikipedia.org https://server.arcgisonline.com https://tile.openstreetmap.org https://s3.amazonaws.com; connect-src 'self' blob: data: https://*.wikimedia.org https://*.wikipedia.org https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://api.github.com https://www.googleapis.com; font-src 'self' data:; media-src 'self' blob: data:; frame-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://*.wikimedia.org https://*.wikipedia.org https://server.arcgisonline.com https://tile.openstreetmap.org https://s3.amazonaws.com; connect-src 'self' blob: data: https://*.wikimedia.org https://*.wikipedia.org https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://api.github.com https://www.googleapis.com https://content.googleapis.com; font-src 'self' data:; media-src 'self' blob: data:; frame-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 }
 
 /**
