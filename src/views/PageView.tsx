@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -15,7 +15,7 @@ import { ReadAloud, canSpeak } from '../ReadAloud'
 import { ignoreMention, linkIn, pending, type Named } from '../lib/mentions'
 import { PageCards } from './Study'
 import { WhenInput } from './Timeline'
-import { Colors, Empty, FavButton, Field, LiveText, Modal, Picker, Side, StatePick, TagInput, fail } from '../ui'
+import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, StatePick, TagInput, fail } from '../ui'
 
 export function PageView() {
   const { id = '' } = useParams()
@@ -44,6 +44,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
   const [initial] = useState(first ?? doc)
   const [past, setPast] = useState(false), [voice, setVoice] = useState(false)
   const [bar, setBar] = useState<HTMLDivElement | null>(null)
+  const wide = useMedia('(min-width: 1101px)')
   const article = useRef<HTMLElement>(null)
   const templates = useTemplates()
   const t = templates.find((x) => x.id === page.templateId) ?? templates[0]
@@ -80,21 +81,20 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
     </div>
   )
   return (
-    <main className="page">
+    <main className={editing && wide ? 'page with-kit' : 'page'}>
       {toc && <Side><nav aria-label="Contenido"><h2>Contenido</h2><button className="toc-top" onClick={() => article.current?.scrollIntoView({ behavior: 'smooth' })}>Inicio</button>{toc}</nav></Side>}
       <article ref={article} className={`sheet w-${t.width} f-${t.font}`} style={{ '--accent': page.color } as React.CSSProperties}>
-        {editing && <>{tabs}<Kit page={page} templates={templates} up={up} /></>}
+        {editing && <>{tabs}{!wide && <Kit page={page} templates={templates} up={up} />}</>}
         <div className="bar" ref={setBar} />
         {editing ? <div className="titling">
-          <CoverInput page={page} up={up} />
-          <div><LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" />
-            <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" /></div>
+          <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" />
+          <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
         </div> : <><h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}</>}
         {!editing && tabs}
         {voice && <ReadAloud title={page.title} doc={doc} onClose={() => setVoice(false)} />}
-        {!editing && cover && t.cover === 'banda' && <img className="banner" src={cover} alt="" />}
-        {!editing && (sideCover || sideFacts) && <aside className={t.aside === 'limpia' ? 'infobox clean' : 'infobox'}>{t.aside !== 'limpia' && <h2>{page.title || 'Sin título'}</h2>}{sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
-        {!editing && t.fields === 'arriba' && facts}
+        {t.cover === 'banda' && (editing ? <CoverInput page={page} url={cover} up={up} className="banner" /> : cover && <img className="banner" src={cover} alt="" />)}
+        {(sideCover || sideFacts || (editing && t.cover === 'lateral')) && <aside className={t.aside === 'limpia' ? 'infobox clean' : 'infobox'}>{t.aside !== 'limpia' && <h2>{page.title || 'Sin título'}</h2>}{editing && t.cover === 'lateral' ? <CoverInput page={page} url={cover} up={up} /> : sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
+        {t.fields === 'arriba' && facts}
         {!editing && toc && <details className="toc-inline"><summary>Contenido</summary>{toc}</details>}
         {!editing && !page.excerpt && !usedImages(doc).length && <p className="hint">Esta página todavía no tiene texto. <button className="link" onClick={() => edit(true)}>Empezar a escribir</button></p>}
         <LinkPreview>
@@ -102,13 +102,14 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
         </LinkPreview>
         {!editing && <Footer page={page} />}
       </article>
+      {editing && wide && <Kit page={page} templates={templates} up={up} side />}
       {past && <History page={page} onClose={() => setPast(false)} onRestore={() => { setPast(false); dispatchEvent(new CustomEvent('pagina-cambiada', { detail: page.id })) }} />}
     </main>
   )
 }
 
-/** Todo lo que acompaña al texto, a mano encima del título. Se abre un apartado cada vez. */
-function Kit({ page, templates, up }: { page: Page; templates: Template[]; up: (c: Partial<Page>) => unknown }) {
+/** Todo lo que acompaña al texto: a la derecha o, si no cabe, encima del título. Se abre un apartado cada vez. */
+function Kit({ page, templates, up, side }: { side?: boolean; page: Page; templates: Template[]; up: (c: Partial<Page>) => unknown }) {
   const [open, setOpen] = useState('')
   const placements = usePlacements() ?? []
   const n = useLiveQuery(async () => ({
@@ -127,22 +128,23 @@ function Kit({ page, templates, up }: { page: Page; templates: Template[]; up: (
     ['Presentación', Palette, 0, () => <Appearance page={page} templates={templates} up={up} />],
   ]
   const part = parts.find(([name]) => name === open)
+  const panel = part && <div className="kit-panel" key={open}>{part[3]()}{!side && <button className="icon close" aria-label={`Cerrar ${open}`} onClick={() => setOpen('')}><X /></button>}</div>
   return (
-    <div className="kit">
-      <div className="kit-tabs" role="group" aria-label="Datos de la página">{parts.map(([name, Icon, count]) => (
-        <button key={name} aria-expanded={open === name} onClick={() => setOpen(open === name ? '' : name)}><Icon />{name}{count > 0 && <b>{count}</b>}</button>))}</div>
-      {part && <div className="kit-panel" key={open}>{part[3]()}<button className="icon close" aria-label={`Cerrar ${open}`} onClick={() => setOpen('')}><X /></button></div>}
+    <div className={side ? 'kit side' : 'kit'} role="group" aria-label="Datos de la página">
+      <div className="kit-tabs">{parts.map(([name, Icon, count]) => <Fragment key={name}>
+        <button aria-expanded={open === name} onClick={() => setOpen(open === name ? '' : name)}><Icon />{name}{count > 0 && <b>{count}</b>}</button>
+        {side && open === name && panel}</Fragment>)}</div>
+      {!side && panel}
     </div>
   )
 }
 
-/** Imagen de la página junto al título mientras se edita. */
-function CoverInput({ page, up }: { page: Page; up: (c: Partial<Page>) => unknown }) {
-  const url = useImage(page.coverId, 320)
+/** Al editar, la imagen ocupa el mismo sitio y tamaño que al leer; al pulsarla se cambia. */
+function CoverInput({ page, url, up, className }: { page: Page; url?: string; up: (c: Partial<Page>) => unknown; className?: string }) {
   return (
-    <div className="cover-in">
+    <div className={url ? 'cover-in' : 'cover-in none'}>
       <label title={page.coverId ? 'Cambiar la imagen de la página' : 'Añadir la imagen de la página'}>
-        {url ? <img src={url} alt="Imagen de la página" /> : <><ImagePlus /><span>Añadir imagen</span></>}
+        {url ? <img className={className} src={url} alt="Imagen de la página" /> : <><ImagePlus /><span>Añadir imagen</span></>}
         <input type="file" accept="image/*" aria-label="Imagen principal" onChange={async (e) => {
           const f = e.target.files?.[0]
           e.target.value = ''
@@ -153,6 +155,12 @@ function CoverInput({ page, up }: { page: Page; up: (c: Partial<Page>) => unknow
       {page.coverId && <button className="icon" aria-label="Quitar la imagen" title="Quitar la imagen" onClick={() => up({ coverId: undefined })}><X /></button>}
     </div>
   )
+}
+
+function useMedia(query: string) {
+  const [on, setOn] = useState(() => matchMedia(query).matches)
+  useEffect(() => { const m = matchMedia(query), f = () => setOn(m.matches); f(); m.addEventListener('change', f); return () => m.removeEventListener('change', f) }, [query])
+  return on
 }
 
 function headingsOf(doc: JSONContent) {
@@ -252,6 +260,7 @@ function Appearance({ page, templates, up }: { page: Page; templates: Template[]
         <button className="btn" onClick={() => setDraft({ aside: 'caja', ...(current ?? templates[0]), id: uid(), name: '', builtin: undefined })}><Plus />Crear plantilla</button>
         {current && !current.builtin && <button className="btn" onClick={() => setDraft({ aside: 'caja', ...current })}>Modificar</button>}
       </div>
+      <span className="label">Imagen principal</span><ImageInput value={page.coverId} onChange={(coverId) => up({ coverId })} />
       <span className="label">Color</span><Colors value={page.color} onChange={(color) => up({ color })} />
       {draft && (
         <Modal title="Plantilla personalizada" onClose={() => setDraft(null)}>
