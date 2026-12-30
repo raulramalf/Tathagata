@@ -3,7 +3,7 @@ import { onDataChange } from './folder'
 import { SYNCED, baseOf, imagesOf, merge, print, type Base, type Data } from './merge'
 import { deletePage, uid } from './ops'
 import { pickHead } from './safety'
-import { normalize, plainText } from './text'
+import { normalize, plainText, safeType } from './text'
 
 /**
  * Misma biblioteca en varios dispositivos a través de un repositorio privado de GitHub del propio usuario.
@@ -21,7 +21,7 @@ export const syncStatus = () => status
 export function onSync(fn: () => void) { addEventListener('sincronizacion', fn); return () => removeEventListener('sincronizacion', fn) }
 const tell = (s: SyncStatus) => { status = { at: status.at, ...s }; dispatchEvent(new Event('sincronizacion')) }
 
-class HttpError extends Error { constructor(public status: number, message: string) { super(message) } }
+export class HttpError extends Error { constructor(public status: number, message: string) { super(message) } }
 async function gh(c: SyncConfig, path: string, init: RequestInit = {}, raw = false) {
   const r = await fetch(`${API}/repos/${c.repo}${path}`, {
     ...init, cache: 'no-store',
@@ -51,7 +51,7 @@ export async function connect(input: SyncConfig) {
 export async function disconnect() { await db.kv.bulkDelete(['sync', 'sync-base']); tell({ state: 'apagada', text: '' }) }
 export const syncRepo = async () => (await config())?.repo
 
-async function readLocal(): Promise<Data> {
+export async function readLocal(): Promise<Data> {
   return db.transaction('r', db.tables, async () => {
     const d: Data = {}
     for (const t of SYNCED) if (t !== 'pages') d[t] = Object.fromEntries((await db.table(t).toArray()).map((x) => [x.id, x]))
@@ -122,19 +122,19 @@ async function once(c: SyncConfig) {
     await gh(c, `/git/refs/heads/${branch}`, post({ sha: commit.sha, force: false }, 'PATCH'))
   }
 
-  const changed = await apply(before, data, fresh, lost, gone)
+  const changed = await apply(before, data, fresh, lost, gone, [{ key: 'sync-base', value: baseOf(data) }])
   return { changed, arrived: Object.keys(data.pages).length }
 }
 
 /** Escribe el resultado aquí. Si algo cambió mientras tanto, no aplica nada y se repite. */
-async function apply(before: string, data: Data, fresh: StoredImage[], lost: string[], gone: string[]) {
+export async function apply(before: string, data: Data, fresh: StoredImage[], lost: string[], gone: string[], notes: { key: string; value: unknown }[] = []) {
   return db.transaction('rw', db.tables, async () => {
     const now = await readLocal()
     if (print(now) !== before) throw new HttpError(409, 'cambio local')
     // Nada se pierde: lo que otro dispositivo borró va a la papelera, y lo sustituido queda como versión.
     for (const id of gone) await deletePage(id)
     await db.versions.bulkAdd(lost.map((id) => ({ id: uid(), pageId: id, at: Date.now(), page: pickHead(now.pages[id].page), doc: now.pages[id].doc })))
-    await db.images.bulkPut(fresh)
+    await db.images.bulkPut(fresh.map((x) => ({ ...x, blob: x.blob.slice(0, x.blob.size, safeType(x.type)) })))
     const changed: string[] = []
     for (const t of SYNCED) {
       const a = now[t], b = data[t]
@@ -144,7 +144,7 @@ async function apply(before: string, data: Data, fresh: StoredImage[], lost: str
       await db.pages.bulkPut(put.map((id) => b[id].page))
       await db.contents.bulkPut(put.map((id) => ({ id, doc: b[id].doc, text: normalize(plainText(b[id].doc)) })))
     }
-    await db.kv.put({ key: 'sync-base', value: baseOf(data) })
+    await db.kv.bulkPut(notes)
     return changed
   })
 }

@@ -1,0 +1,20 @@
+# Comprueba cada cambio: pruebas, compilación y fallos de seguridad conocidos en las dependencias.
+name: Revisión
+on:
+  push:
+    branches: [claude/gifted-curie-x2vvv8, main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high

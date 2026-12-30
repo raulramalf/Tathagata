@@ -80,7 +80,7 @@ export const cssVar = (name: string) => getComputedStyle(document.documentElemen
 export function onTheme(fn: () => void) {
   const mq = matchMedia('(prefers-color-scheme: dark)')
   const mo = new MutationObserver(fn)
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] })
   mq.addEventListener('change', fn)
   // Los rótulos del lienzo se repintan cuando termina de cargar la letra.
   document.fonts.addEventListener('loadingdone', fn)

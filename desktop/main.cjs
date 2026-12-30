@@ -1,6 +1,8 @@
 /** Programa de escritorio: sirve la aplicación incluida, sin conexión ni servidor. */
 const { app, BrowserWindow, Menu, dialog, net, protocol, session, shell } = require('electron')
+const crypto = require('node:crypto')
 const fs = require('node:fs')
+const http = require('node:http')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 
@@ -20,11 +22,55 @@ const write = (x) => { try { fs.writeFileSync(settings(), JSON.stringify({ ...re
 const outside = (url) => { if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url) }
 let win = null
 
+// Las mismas protecciones que la web: solo se ejecuta el código incluido y solo se conecta a los servicios conocidos.
+const HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://*.wikimedia.org https://*.wikipedia.org https://server.arcgisonline.com https://tile.openstreetmap.org https://s3.amazonaws.com; connect-src 'self' blob: data: https://*.wikimedia.org https://*.wikipedia.org https://nominatim.openstreetmap.org https://tile.openstreetmap.org https://server.arcgisonline.com https://s3.amazonaws.com https://api.github.com https://www.googleapis.com; font-src 'self' data:; media-src 'self' blob: data:; frame-src blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+}
+
+/**
+ * Permiso de Google Drive. Google exige una página web para volver, así que se abre en el navegador; esa página
+ * entrega la respuesta a este ordenador. Solo se acepta una respuesta, y con el código secreto de esta petición.
+ */
+let asking = null
+function google({ client, state }) {
+  if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(client) || !/^[\w-]{8,64}$/.test(state)) return Promise.reject(new Error('petición no válida'))
+  asking?.()
+  return new Promise((ok, no) => {
+    const secret = crypto.randomBytes(24).toString('base64url')
+    const server = http.createServer((req, res) => {
+      let body = ''
+      req.on('data', (d) => { body += d; if (body.length > 20_000) req.destroy() })
+      req.on('end', () => {
+        const a = Object.fromEntries(new URLSearchParams(body)), [id, , key] = String(a.state).split('.')
+        const good = req.method === 'POST' && id === state && key === secret
+        res.writeHead(good ? 200 : 400, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'", Connection: 'close' })
+        res.end(`<!doctype html><title>Tathagata</title><p style="font:18px system-ui;text-align:center;margin-top:30vh">${good ? 'Listo. Ya puedes cerrar esta pestaña y volver a Tathagata.' : 'Petición no válida.'}</p>`)
+        if (!good) return
+        end()
+        win?.focus()
+        ok({ ...a, state })
+      })
+    })
+    const end = () => { clearTimeout(timer); server.close(); asking = null }
+    const timer = setTimeout(() => { end(); no(new Error('sin respuesta')) }, 5 * 60_000)
+    asking = () => { end(); no(new Error('sustituida')) }
+    server.on('error', (e) => { end(); no(e) })
+    server.listen(0, '127.0.0.1', () => outside(`https://accounts.google.com/o/oauth2/v2/auth?${new URLSearchParams({ client_id: client, redirect_uri: `${HOME}/drive.html`, response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.file', state: `${state}.${server.address().port}.${secret}` })}`))
+  })
+}
+
 function serve() {
-  protocol.handle('app', (req) => {
-    const url = new URL(req.url), file = path.normalize(path.join(WEB, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)))
+  protocol.handle('app', async (req) => {
+    const url = new URL(req.url)
+    if (url.host === 'tathagata' && url.pathname === '/__google' && req.method === 'POST') {
+      try { return Response.json(await google(await req.json())) } catch { return new Response('', { status: 400 }) }
+    }
+    const file = path.normalize(path.join(WEB, decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)))
     if (url.host !== 'tathagata' || !file.startsWith(WEB + path.sep) || !fs.existsSync(file)) return new Response('No encontrado', { status: 404 })
-    return net.fetch(pathToFileURL(file).toString())
+    const r = await net.fetch(pathToFileURL(file).toString()), headers = new Headers(r.headers)
+    for (const k in HEADERS) headers.set(k, HEADERS[k])
+    return new Response(r.body, { status: r.status, headers })
   })
 }
 

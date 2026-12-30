@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { MonitorDown, Download, FolderSync, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { MonitorDown, Download, FolderSync, Plus, RefreshCw, ShieldCheck, Trash2, Upload } from 'lucide-react'
 import { isDesktopApp, isInstalled } from '../lib/install'
 import { DEFAULT_RELATIONS, PAGE_TYPES, db, type PageType } from '../db'
 import { usePageTypes, useRelationTypes, useTags } from '../hooks'
@@ -11,7 +11,12 @@ import { WORLD, loadWorld, worldMissing } from '../lib/world'
 import { deleteTag, uid } from '../lib/ops'
 import { chooseFolder, folderState, folderSupported, forgetFolder, markCopied, resumeFolder, type FolderState } from '../lib/folder'
 import { connect, disconnect, onSync, syncNow, syncRepo, syncStatus } from '../lib/sync'
-import { Field, LiveText, fail } from '../ui'
+import { Field, LiveText, Modal, fail } from '../ui'
+import { DriveSection } from '../Drive'
+import { isSealed } from '../lib/crypt'
+import { checkLibrary } from '../lib/health'
+import { PALETTES, setLook } from '../lib/look'
+import { lookForUpdate } from '../lib/update'
 
 function AutoCopy() {
   const [state, setState] = useState<FolderState>(null), [busy, setBusy] = useState(false)
@@ -65,6 +70,8 @@ export function Settings() {
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
   const [theme, setTheme] = useState(localStorage.getItem('tema') ?? '')
+  const [palette, setPalette] = useState(localStorage.getItem('paleta') || 'azul')
+  const [secret, setSecret] = useState(''), [locked, setLocked] = useState<{ file: File; mode: 'fusionar' | 'reemplazar' } | null>(null)
   const [info, setInfo] = useState<{ used?: number; safe?: boolean }>({})
   const [last, setLast] = useState(localStorage.getItem('ultima-copia'))
   const demo = useLiveQuery(demoCount), noArticles = useLiveQuery(articlesMissing), noWorld = useLiveQuery(worldMissing)
@@ -79,16 +86,18 @@ export function Settings() {
     try { setMsg(await fn()) } catch (e) { fail(e) } finally { setBusy('') }
   }
   const save = () => run('Preparando la copia…', async () => {
-    const url = URL.createObjectURL(await exportLibrary()), day = new Date().toLocaleDateString('sv')
-    Object.assign(document.createElement('a'), { href: url, download: `tathagata-${day}.zip` }).click()
+    const url = URL.createObjectURL(await exportLibrary(secret)), day = new Date().toLocaleDateString('sv')
+    Object.assign(document.createElement('a'), { href: url, download: secret ? `tathagata-${day}.tathagata` : `tathagata-${day}.zip` }).click()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     markCopied(); setLast(day)
-    return 'Copia descargada.'
+    setSecret('')
+    return secret ? 'Copia protegida descargada. Guarda bien la contraseña: sin ella no se puede abrir.' : 'Copia descargada.'
   })
   const load = (mode: 'fusionar' | 'reemplazar') => async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f || (mode === 'reemplazar' && !confirm('Se borrará toda la biblioteca de este dispositivo y se sustituirá por la copia. ¿Continuar?'))) return
+    if (await isSealed(f)) return setLocked({ file: f, mode })
     await run('Importando…', async () => `Importación terminada: ${await importLibrary(f, mode)} páginas.`)
   }
   return (
@@ -99,16 +108,36 @@ export function Settings() {
         {counts && <p>{counts.paginas} páginas, {counts.albumes} álbumes, {counts.relaciones} relaciones, {counts.lugares} lugares y {counts.imagenes} imágenes{info.used ? ` (${(info.used / 1e6).toFixed(1).replace('.', ',')} MB en uso, mapas incluidos)` : ''}.</p>}
         <p>{last ? `Última copia: ${last}.` : 'Todavía no has hecho ninguna copia.'} {info.safe === false && 'El navegador podría borrar los datos si falta espacio: haz copias con frecuencia.'}</p>
         <div className="row">
-          <button className="btn primary" disabled={!!busy} onClick={save}><Download />Descargar copia</button>
-          <label className="btn"><Upload />Importar y fusionar<input type="file" accept=".zip" hidden disabled={!!busy} onChange={load('fusionar')} /></label>
-          <label className="btn ghost danger">Importar y reemplazar todo<input type="file" accept=".zip" hidden disabled={!!busy} onChange={load('reemplazar')} /></label>
+          <button className="btn primary" disabled={!!busy || (!!secret && secret.length < 8)} onClick={save}><Download />{secret ? 'Descargar copia protegida' : 'Descargar copia'}</button>
+          <label className="btn"><Upload />Importar y fusionar<input type="file" accept=".zip,.tathagata" hidden disabled={!!busy} onChange={load('fusionar')} /></label>
+          <label className="btn ghost danger">Importar y reemplazar todo<input type="file" accept=".zip,.tathagata" hidden disabled={!!busy} onChange={load('reemplazar')} /></label>
         </div>
         <p role="status">{busy || msg}</p>
         <p className="muted">La copia es un ZIP abierto: datos en JSON, imágenes originales y cada página en Markdown.</p>
+        <details><summary>Proteger la copia con contraseña</summary>
+          <p>El archivo queda cifrado y solo se abre desde Tathagata con esa contraseña, de 8 caracteres o más. <b>Si la olvidas no se puede recuperar.</b></p>
+          <Field label="Contraseña de la copia"><input type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} /></Field></details>
+        {locked && <Modal title="Copia protegida" onClose={() => setLocked(null)}><form className="stack wide" onSubmit={(e) => {
+          e.preventDefault()
+          const password = String(new FormData(e.currentTarget).get('clave')), { file, mode } = locked
+          run('Importando…', async () => { const n = await importLibrary(file, mode, password); setLocked(null); return `Importación terminada: ${n} páginas.` })
+        }}><Field label="Contraseña"><input name="clave" type="password" required autoComplete="off" /></Field><div className="row"><button className="btn primary" disabled={!!busy}>{busy || 'Abrir'}</button></div></form></Modal>}
       </section>
       {!isInstalled() && <section className="set"><h2>Instalar la aplicación</h2><p>Tenla con su icono en Windows, Mac, iPad o Android.</p><Link className="btn" to="/instalar"><MonitorDown />Ver cómo instalarla</Link></section>}
-      <AutoCopy />
+      <DriveSection />
       <Devices />
+      <AutoCopy />
+      <section className="set" id="estado"><h2>Estado de la biblioteca</h2>
+        <p>La revisión busca enlaces rotos, álbumes inaccesibles y archivos que ya no se usan, y lo arregla. No elimina páginas, álbumes ni lugares.</p>
+        <div className="row"><button className="btn" disabled={!!busy} onClick={() => run('Revisando…', async () => {
+          const r = await checkLibrary(), out = [r.fixed ? `Se han arreglado ${r.fixed} problemas.` : 'Todo está en orden.']
+          if (r.unused) out.push(`Se ha liberado espacio de ${r.unused} archivos sin usar.`)
+          if (r.missing) out.push(`Faltan ${r.missing} archivos que tus páginas usan: importa una copia anterior para recuperarlos.`)
+          return out.join(' ')
+        })}><ShieldCheck />Revisar y reparar</button>
+          <button className="btn" disabled={!!busy} onClick={() => run('Vaciando…', async () => { await caches.delete('mapas'); return 'Mapas guardados vaciados. Se volverán a descargar cuando los mires.' })}>Vaciar mapas guardados</button>
+          {!isDesktopApp() && <button className="btn" disabled={!!busy} onClick={() => run('Buscando…', async () => (await lookForUpdate()) ? 'Hay una versión nueva: pulsa «Actualizar» en el aviso.' : 'Tienes la última versión.')}><RefreshCw />Buscar versión nueva</button>}</div>
+        <p role="status" className="muted">{busy || msg}</p><p className="muted">Versión {__VERSION__}</p></section>
       {noArticles && <section className="set"><h2>Artículos de muestra</h2><p>Añade dos artículos largos de Wikipedia, «Himalaya» y «Antiguo Egipto», con sus fotos y su zona en el mapa. No cambia nada de lo que ya tienes.</p>
         <button className="btn" onClick={() => run('Añadiendo artículos…', async () => { await loadArticles(); return 'Artículos añadidos. Los verás en Páginas y al pulsar sus zonas en el mapa.' })}>Añadir artículos</button></section>}
       {!!noWorld && <section className="set"><h2>Páginas de todo el mundo</h2><p>Añade {noWorld === WORLD ? WORLD : `las ${noWorld} que faltan de ${WORLD}`} páginas breves de distintas regiones, temas y épocas, para ver llenas la línea del tiempo, el mapa y los nodos. No cambia nada de lo que ya tienes.</p>
@@ -116,11 +145,9 @@ export function Settings() {
       {!!demo && <section className="set"><h2>Ejemplos</h2><p>Hay {demo} páginas de ejemplo en la biblioteca.</p>
         <button className="btn" onClick={() => confirm('¿Eliminar las páginas, álbumes y lugares de ejemplo, incluidos los cambios que hayas hecho en ellos?') && run('Eliminando…', async () => { await removeDemo(); return 'Ejemplos eliminados.' })}><Trash2 />Eliminar ejemplos</button></section>}
       <section className="set"><h2>Apariencia</h2>
-        <Field label="Tema"><select value={theme} onChange={(e) => {
-          const t = e.target.value
-          setTheme(t)
-          if (t) { localStorage.setItem('tema', t); document.documentElement.dataset.theme = t } else { localStorage.removeItem('tema'); delete document.documentElement.dataset.theme }
-        }}><option value="">Según el dispositivo</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></Field></section>
+        <Field label="Tema"><select value={theme} onChange={(e) => { setTheme(e.target.value); setLook('tema', e.target.value) }}><option value="">Según el dispositivo</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></Field>
+        <div className="field"><span id="paletas">Colores</span><div className="palettes" role="radiogroup" aria-labelledby="paletas">{PALETTES.map(([id, name]) => <button key={id} type="button" role="radio" aria-checked={palette === id} className="palette" data-palette={id}
+          onClick={() => { setPalette(id); setLook('paleta', id === 'azul' ? '' : id) }}><span aria-hidden="true"><i /><i /><i /></span>{name}</button>)}</div></div></section>
       <section className="set"><h2>Etiquetas</h2>
         {tags.map((t) => <div className="row fact" key={t.id}><input type="color" value={t.color} aria-label={`Color de ${t.name}`} onChange={(e) => db.tags.update(t.id, { color: e.target.value })} />
           <LiveText value={t.name} aria-label="Nombre de la etiqueta" onSave={(name) => name.trim() && db.tags.update(t.id, { name: name.trim() })} />

@@ -71,3 +71,11 @@ Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0
 - Si el equipo no llega a 60 fotogramas por segundo, baja la resolución del mapa solo mientras se mueve.
 - Los nodos se colocan en `src/lib/layout.worker.ts` y las miniaturas se preparan en `src/lib/pictures.worker.ts`.
 - El programa de escritorio guarda más imágenes del mapa que el navegador. Al llegar a 1,5 GB de memoria suelta parte, para no alcanzar los 2 GB.
+
+## Seguridad, copias y mantenimiento
+
+- **Política de contenido:** `vercel.json` y `desktop/main.cjs` llevan la misma (una prueba lo comprueba). Al usar un servicio externo nuevo hay que añadirlo en los dos.
+- **Google Drive** (`src/lib/drive.ts`): acceso `drive.file` desde el navegador, sin servidor. Necesita un ID de cliente OAuth de tipo «Aplicación web» con la URI `https://tathagata-seven.vercel.app/drive.html`. El ID es público: con la variable `VITE_GOOGLE_CLIENT` se incluye en la compilación y nadie tiene que escribirlo.
+- **Archivos protegidos** (`src/lib/crypt.ts`): AES-GCM de 256 bits con clave PBKDF2-SHA-256 de 600.000 vueltas.
+- **Versiones:** la web nueva se descarga sola y se aplica cuando el usuario pulsa «Actualizar».
+- **Paletas:** se generan con `node scripts/build-palettes.mjs`, que falla si algún texto no tiene contraste suficiente.

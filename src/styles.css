@@ -15,6 +15,8 @@
   --grid: light-dark(#b1cde6, #22384f);
   --tint: light-dark(#e9edfb, #262d49);
   --edge: light-dark(#c6cad6, #454c62);
+  --logo: light-dark(#1f3a93, #a9b8ff);
+  --mark: light-dark(#d9961a, #f0b33c);
   --serif: 'Libertinus Serif', 'Linux Libertine', Georgia, Times, serif;
   --title: 'Cormorant Garamond', Garamond, Georgia, serif;
   --sans: 'Jost Variable', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
@@ -60,7 +62,7 @@ small { font-size: 14px }
 /* Cabecera y menú lateral */
 .masthead { flex: none; display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg); position: relative; z-index: 20 }
 .brand { flex: none; display: flex; align-items: center; gap: 11px; width: 214px; color: var(--ink); text-decoration: none !important }
-.logo { width: 42px; height: 42px; flex: none } .logo-book { fill: light-dark(#1f3a93, #a9b8ff) } .logo-mark { fill: light-dark(#d9961a, #f0b33c) }
+.logo { width: 42px; height: 42px; flex: none } .logo-book { fill: var(--logo) } .logo-mark { fill: var(--mark) }
 .brand b { font: 700 27px/1 var(--title) }
 .search { flex: 1; max-width: 620px; position: relative; margin-right: auto }
 .search > svg { position: absolute; left: 14px; top: 11px; color: var(--dim); pointer-events: none }
@@ -606,7 +608,7 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
 .kit { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 3px }
 .kit-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 5px }
 .kit-tabs > button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 4px 11px; border: 0; border-radius: 3px; background: none; color: var(--ink); font-size: 15px; cursor: pointer }
-.kit-tabs > button:hover { background: var(--soft) } .kit-tabs > button[aria-expanded='true'] { background: var(--tint); color: light-dark(var(--blue), #a9b8ff); font-weight: 600 }
+.kit-tabs > button:hover { background: var(--soft) } .kit-tabs > button[aria-expanded='true'] { background: var(--tint); color: var(--link); font-weight: 600 }
 .kit-tabs > button svg { width: 17px; height: 17px; color: var(--dim) } .kit-tabs > [aria-expanded='true'] svg { color: inherit }
 .kit-tabs > button b { min-width: 20px; padding: 0 5px; border-radius: 3px; background: var(--soft); font-size: 13px; line-height: 20px; text-align: center }
 .kit-panel { position: relative; padding: 14px 52px 16px 16px; border-top: 1px solid var(--line) }
@@ -637,3 +639,15 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
 .titling .title-in:hover { border-color: var(--line) } .titling .title-in:focus { border-color: var(--blue) }
 .editor-box .ProseMirror[contenteditable='true'] { min-height: 40vh }
 @media (min-width: 1700px) { .side .kit-tabs > button { min-height: 46px; font-size: 17px; gap: 11px } .side .kit-tabs > button svg { width: 20px; height: 20px } .kit.side { padding: 5px } .infobox.clean { width: min(350px, 34%) } }
+
+/* Ajustes: paletas, Drive y estado */
+.field:has(> .palettes) { width: 100% } .palettes { display: grid; width: 100%; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px; margin-top: 6px }
+.palette { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); font-size: 14px; text-align: start; cursor: pointer }
+.palette:hover { border-color: var(--edge) } .palette[aria-checked='true'] { outline: 2px solid var(--blue); outline-offset: 1px }
+.palette span { display: grid; grid-template-columns: 2fr 1fr 1fr; height: 34px; border-radius: 3px; overflow: hidden; border: 1px solid var(--line) }
+.palette i { background: var(--blue) } .palette i + i { background: var(--tint) } .palette i + i + i { background: var(--mark) }
+.devices { display: grid; gap: 4px; margin: 8px 0 } .devices li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; background: var(--soft); border-radius: 3px }
+.steps code { padding: 1px 6px; background: var(--soft); border: 1px solid var(--line); border-radius: 3px; font-size: 14px; user-select: all; overflow-wrap: anywhere }
+.update { position: fixed; z-index: 50; right: 18px; bottom: 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; max-width: calc(100vw - 28px); padding: 10px 12px 10px 16px; background: var(--raise); border: 1px solid var(--edge); border-radius: 4px; box-shadow: 0 12px 32px #10142a33 }
+@media (max-width: 760px) { .update { right: 14px; bottom: 76px } }
+@media print { .update { display: none } }

@@ -80,7 +80,10 @@ const TOPICS: Topic[] = [
     ['Hacer una copia', ['En **Ajustes**, pulsa **Descargar copia**.', 'Guarda el archivo en un lugar seguro.'], 'En Chrome y Edge de escritorio, **Copia automática** la guarda sola en una carpeta.'],
     ['Recuperar una copia', ['En **Ajustes**, pulsa **Importar y fusionar** para añadirla a lo que tienes.', 'Usa **Importar y reemplazar todo** solo si quieres sustituirlo por completo.']],
     ['Recuperar algo que eliminé', ['Entra en **Papelera** y recupéralo.'], 'Se conserva 30 días. La papelera no se incluye en las copias.'],
-    ['Usarla en el móvil y el ordenador', ['En **Ajustes**, abre **Usar en varios dispositivos** y sigue los pasos.'], 'Es opcional y necesita una cuenta de GitHub. Sin eso, cada dispositivo tiene su propia biblioteca.'],
+    ['Usarla en el móvil y el ordenador con Google Drive', ['En **Ajustes → Google Drive**, sigue los pasos de «Cómo prepararlo». Solo se hacen una vez.', 'Pulsa **Conectar con Google Drive** y acepta.', 'Repite la conexión en tus otros dispositivos, con la misma cuenta y el mismo identificador.'], 'Es opcional. Google pide confirmar el acceso cada hora: si lo ves, pulsa **Sincronizar ahora**. También puedes usar GitHub.'],
+    ['Proteger una copia con contraseña', ['En **Ajustes → Tus datos**, abre **Proteger la copia con contraseña** y escríbela.', 'Pulsa **Descargar copia protegida**.'], 'Si olvidas la contraseña, la copia no se puede abrir.'],
+    ['Cambiar los colores', ['En **Ajustes → Apariencia**, elige una de las 11 paletas.'], 'Cada dispositivo recuerda la suya.'],
+    ['Revisar que todo esté bien', ['En **Ajustes → Estado de la biblioteca**, pulsa **Revisar y reparar**.'], 'No elimina páginas, álbumes ni lugares.'],
   ] },
   { id: 'problemas', title: 'Si algo no va bien', icon: CircleHelp, intro: 'Lo más habitual tiene arreglo sencillo.', items: [
     ['No veo una función nueva', ['Recarga la página una o dos veces.', 'Si sigue igual, cierra todas las pestañas de la web y vuelve a abrirla.']],

@@ -51,7 +51,7 @@ export function merge(mine: Data, theirs: Data, base: Base) {
 }
 
 /** Quita referencias a lo que ya no existe y asegura que todo álbum sea accesible. */
-function tidy(d: Data) {
+export function tidy(d: Data) {
   const page = (id: string) => id in d.pages, album = (id: string) => id in d.albums, ref = (r: any) => (r.kind === 'page' ? page : album)(r.refId)
   const keep = (t: string, ok: (x: any) => boolean) => { for (const id in d[t]) if (!ok(d[t][id])) delete d[t][id] }
   keep('placements', (x) => ref(x) && (x.parentId === ROOT || album(x.parentId)))

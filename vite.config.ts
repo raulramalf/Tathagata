@@ -1,12 +1,17 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { readFileSync } from 'node:fs'
+
+const json = (f: string) => JSON.parse(readFileSync(new URL(f, import.meta.url), 'utf8'))
+// La vista previa usa las mismas cabeceras de seguridad que la web publicada.
+const headers = Object.fromEntries(json('./vercel.json').headers.find((h: { source: string }) => h.source === '/(.*)').headers.map((h: { key: string; value: string }) => [h.key, h.value]))
 
 export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'],
       manifest: {
         id: '/',
@@ -31,8 +36,12 @@ export default defineConfig({
           options: { cacheName: 'mapas', expiration: { maxEntries: 1500, maxAgeSeconds: 30 * 24 * 3600, purgeOnQuotaError: true }, cacheableResponse: { statuses: [200] } },
         }],
         maximumFileSizeToCacheInBytes: 6_000_000,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
       },
     }),
   ],
+  define: { __VERSION__: JSON.stringify(json('./package.json').version) },
+  preview: { headers },
   build: { chunkSizeWarningLimit: 900 },
 })

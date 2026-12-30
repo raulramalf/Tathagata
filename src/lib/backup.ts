@@ -1,7 +1,8 @@
 import { strFromU8, strToU8, unzip, zip, type AsyncZippable } from 'fflate'
 import { DEFAULT_RELATIONS, db, type StoredImage } from '../db'
+import { WrongKey, isSealed, keyFrom, seal, unseal } from './crypt'
 import { citation } from './sources'
-import { slug, toMarkdown } from './text'
+import { safeType, slug, toMarkdown } from './text'
 
 const TABLES = ['pages', 'contents', 'albums', 'placements', 'tags', 'relations', 'relationTypes', 'links',
   'places', 'placeRefs', 'templates', 'views', 'positions', 'sources', 'cards', 'routes', 'overlays', 'jots', 'pageTypes'] as const
@@ -11,7 +12,7 @@ interface Dump { format: 'tathagata'; version: 1; exportedAt: string; tables: Re
 const ext = (type: string) => type.split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*/, '') || 'bin'
 
 /** ZIP con datos.json (completo y reimportable), imágenes originales y cada página en Markdown. */
-export async function exportLibrary(): Promise<Blob> {
+export async function exportLibrary(password?: string): Promise<Blob> {
   const files: AsyncZippable = {}
   const { tables, images } = await db.transaction('r', db.tables, async () => {
     const tables: Dump['tables'] = {}
@@ -46,15 +47,22 @@ export async function exportLibrary(): Promise<Blob> {
     files[`paginas/${paths.get(p.id)}`] = strToU8(`${head}\n\n${doc ? toMarkdown(doc, (id) => paths.get(id), imgPath, (id) => books.get(id)) : ''}\n`)
   }
   const out = await new Promise<Uint8Array>((ok, no) => zip(files, { level: 6 }, (e, d) => (e ? no(e) : ok(d))))
-  return new Blob([out as BlobPart], { type: 'application/zip' })
+  const plain = new Blob([out as BlobPart], { type: 'application/zip' })
+  return password ? seal(plain, await keyFrom(password)) : plain
 }
 
-export async function importLibrary(file: Blob, mode: 'fusionar' | 'reemplazar') {
+export async function importLibrary(file: Blob, mode: 'fusionar' | 'reemplazar', password?: string) {
+  if (await isSealed(file)) {
+    if (!password) throw new WrongKey('Esta copia está protegida con contraseña.')
+    file = await unseal(file, await keyFrom(password))
+  }
   const raw = new Uint8Array(await file.arrayBuffer())
   let files: Record<string, Uint8Array>
   let dump: Dump
   try {
-    files = await new Promise((ok, no) => unzip(raw, (e, d) => (e ? no(e) : ok(d))))
+    // Un archivo preparado con mala intención podría ocupar muchísimo al descomprimirse.
+    let total = 0
+    files = await new Promise((ok, no) => unzip(raw, { filter: (f) => { if ((total += f.originalSize) > 3e9) throw new Error('demasiado grande'); return !f.name.startsWith('paginas/') } }, (e, d) => (e ? no(e) : ok(d))))
     dump = JSON.parse(strFromU8(files['datos.json']))
   } catch {
     throw new Error('El archivo no es una copia de seguridad válida.')
@@ -66,8 +74,9 @@ export async function importLibrary(file: Blob, mode: 'fusionar' | 'reemplazar')
   // Se comprueba todo antes de tocar la base de datos.
   const images: StoredImage[] = (dump.images ?? []).map(({ file: path, ...m }) => {
     if (!files[path]) throw new Error(`Falta la imagen ${path} en la copia.`)
-    return { ...m, blob: new Blob([files[path] as BlobPart], { type: m.type }) }
+    return { ...m, blob: new Blob([files[path] as BlobPart], { type: safeType(m.type) }) }
   })
+  for (const n of TABLES) for (const x of dump.tables[n] ?? []) if (!x || typeof x !== 'object' || typeof x.id !== 'string') throw new Error('La copia está dañada: hay datos que no se pueden leer.')
   const t = Object.fromEntries(TABLES.map((n) => [n, dump.tables[n] ?? []])) as Record<(typeof TABLES)[number], any[]>
 
   await db.transaction('rw', db.tables, async () => {

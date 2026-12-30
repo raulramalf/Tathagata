@@ -142,3 +142,6 @@ export function toMarkdown(doc: JSONContent, pagePath: (id: string) => string | 
   const text = block(doc)
   return foot.length ? `${text}\n\n${foot.map((f, i) => `[^${i + 1}]: ${f}`).join('\n')}` : text
 }
+
+/** Solo se admiten imágenes, audio, vídeo y PDF: otro tipo, como una página web, podría ejecutar código al abrirse. */
+export const safeType = (type: unknown) => (/^(image|audio|video)\/[\w.+-]+$|^application\/pdf$/.test(String(type)) ? String(type) : 'application/octet-stream')
