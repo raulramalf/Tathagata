@@ -60,14 +60,14 @@ export function Install() {
       <p className="lead">Tathagata con su propio icono, en su propia ventana y sin conexión.</p>
       {isInstalled() && <p className="note-ok"><Check />Ahora mismo estás usando la aplicación instalada.</p>}
       <div className="seg install-seg" role="group" aria-label="Dispositivo">{DEVICES.map((d) => <button key={d.id} className={d.id === at ? 'on' : ''} aria-pressed={d.id === at} onClick={() => setAt(d.id)}><d.icon />{d.label}</button>)}</div>
-      <section className="set install"><h2>{shown.label}{shown.id === mine && !isDesktopApp() && <small className="muted"> · este dispositivo</small>}</h2>{shown.body}</section>
-      <section className="set"><h2>Llevar tu biblioteca</h2>
+      <div className="duo"><div><section className="set install"><h2>{shown.label}{shown.id === mine && !isDesktopApp() && <small className="muted"> · este dispositivo</small>}</h2>{shown.body}</section>
+      </div><div><section className="set"><h2>Llevar tu biblioteca</h2>
         <p>{at === 'android' ? 'En Android, la aplicación usa la misma biblioteca que Chrome en ese dispositivo, así que no tienes que pasar nada.' : `En ${shown.label}, la aplicación instalada empieza vacía, porque no comparte los datos con el navegador. Para pasar lo que ya tienes:`}</p>
         {at !== 'android' && <Steps>
           <li>Donde tienes tus páginas, entra en <strong>Ajustes</strong> y pulsa <strong>Descargar copia</strong>.</li>
           <li>En la aplicación instalada, entra en <strong>Ajustes</strong> y pulsa <strong>Importar y fusionar</strong>.</li>
         </Steps>}
-        <p>Si quieres que todos tus dispositivos se mantengan iguales, activa <Link to="/ajustes">Usar en varios dispositivos</Link> en cada uno.</p></section>
+        <p>Si quieres que todos tus dispositivos se mantengan iguales, activa <Link to="/ajustes">Usar en varios dispositivos</Link> en cada uno.</p></section></div></div>
     </main>
   )
 }

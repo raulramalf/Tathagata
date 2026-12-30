@@ -94,6 +94,7 @@ export function Settings() {
   return (
     <main className="page narrow">
       <header className="head"><h1>Ajustes</h1></header>
+      <div className="duo"><div>
       <section className="set"><h2>Tus datos</h2>
         <p>Todo se guarda en {isDesktopApp() ? 'este ordenador' : 'este navegador'} y no se envía a ningún servidor, salvo que actives la sincronización de abajo. Otro navegador, dispositivo o dirección web empieza con una biblioteca vacía.</p>
         {counts && <p>{counts.paginas} páginas, {counts.albumes} álbumes, {counts.relaciones} relaciones, {counts.lugares} lugares y {counts.imagenes} imágenes{info.used ? ` (${(info.used / 1e6).toFixed(1).replace('.', ',')} MB en uso, mapas incluidos)` : ''}.</p>}
@@ -115,6 +116,7 @@ export function Settings() {
         <button className="btn" disabled={!!busy} onClick={() => run('Añadiendo páginas…', async () => { await loadWorld(); return 'Páginas añadidas al álbum «Vuelta al mundo». Míralas en Tiempo.' })}>Añadir páginas</button></section>}
       {!!demo && <section className="set"><h2>Ejemplos</h2><p>Hay {demo} páginas de ejemplo en la biblioteca.</p>
         <button className="btn" onClick={() => confirm('¿Eliminar las páginas, álbumes y lugares de ejemplo, incluidos los cambios que hayas hecho en ellos?') && run('Eliminando…', async () => { await removeDemo(); return 'Ejemplos eliminados.' })}><Trash2 />Eliminar ejemplos</button></section>}
+      </div><div>
       <section className="set"><h2>Apariencia</h2>
         <Field label="Tema"><select value={theme} onChange={(e) => {
           const t = e.target.value
@@ -146,6 +148,7 @@ export function Settings() {
             if (n) return alert(`Hay ${n} relaciones con esta categoría. Cámbialas antes de eliminarla.`)
             await db.relationTypes.delete(t.id)
           }}><Trash2 /></button>}</div>)}</section>
+      </div></div>
       <p className="muted">Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0). Población por país: Banco Mundial, 2018 (CC BY 4.0). Con conexión, relieve: Terrain Tiles (Mapzen y otras fuentes); satélite: Esri; calles: colaboradores de OpenStreetMap (ODbL). Monumentos y búsqueda: Wikipedia (CC BY-SA 4.0) y Nominatim, de OpenStreetMap.</p>
     </main>
   )
