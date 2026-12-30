@@ -3,7 +3,7 @@ def clave = System.getenv('CLAVE_ANDROID')
 android {
   namespace 'app.tathagata.android'
   compileSdk 36
-  defaultConfig { applicationId 'app.tathagata.android'; minSdk 24; targetSdk 36; versionCode 1; versionName '1.0.0' }
+  defaultConfig { applicationId 'app.tathagata.android'; minSdk 24; targetSdk 36; versionCode 2; versionName '1.1.5' }
   signingConfigs { firma { if (clave) { storeFile file(clave); storePassword System.getenv('CONTRASENA_ANDROID'); keyAlias 'tathagata'; keyPassword System.getenv('CONTRASENA_ANDROID') } } }
   buildTypes { release { if (clave) signingConfig signingConfigs.firma } }
   compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }

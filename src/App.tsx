@@ -4,6 +4,7 @@ import { MonitorDown, BookMarked, CircleHelp, Images, NotebookPen, SquarePen, Fi
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Kind } from './db'
 import { albumTree, compare, useDebounced } from './hooks'
+import { Logo } from './Logo'
 import { Marked } from './ui'
 import { createPage, searchPages } from './lib/ops'
 import { fragment, normalize, plainText } from './lib/text'
@@ -125,7 +126,7 @@ function Shell() {
   return (
     <>
       <header className="masthead">
-        <Link to="/" className="brand" aria-label="Tathagata, portada"><img src="/icon.svg" alt="" /><span><b>Tathagata</b></span></Link>
+        <Link to="/" className="brand" aria-label="Tathagata, portada"><Logo /><span><b>Tathagata</b></span></Link>
         <Search />
         <button className="btn primary" onClick={create} aria-label="Crear página"><FilePlus /><span>Crear página</span></button>
         <button className="icon" aria-label="Nota rápida" title="Nota rápida (N)" onClick={() => setJot(true)}><SquarePen /></button>

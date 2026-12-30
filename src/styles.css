@@ -60,7 +60,7 @@ small { font-size: 14px }
 /* Cabecera y menú lateral */
 .masthead { flex: none; display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--bg); position: relative; z-index: 20 }
 .brand { flex: none; display: flex; align-items: center; gap: 11px; width: 214px; color: var(--ink); text-decoration: none !important }
-.brand img { width: 38px; height: 38px; border-radius: 3px }
+.logo { width: 42px; height: 42px; flex: none } .logo-book { fill: light-dark(#1f3a93, #a9b8ff) } .logo-mark { fill: light-dark(#d9961a, #f0b33c) }
 .brand b { font: 700 27px/1 var(--title) }
 .search { flex: 1; max-width: 620px; position: relative; margin-right: auto }
 .search > svg { position: absolute; left: 14px; top: 11px; color: var(--dim); pointer-events: none }
