@@ -44,7 +44,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
   const [initial] = useState(first ?? doc)
   const [past, setPast] = useState(false), [voice, setVoice] = useState(false)
   const [bar, setBar] = useState<HTMLDivElement | null>(null)
-  const wide = useMedia('(min-width: 1101px)')
+  const wide = useMedia('(min-width: 1101px)'), roomy = useMedia('(min-width: 701px)')
   const article = useRef<HTMLElement>(null)
   const templates = useTemplates()
   const t = templates.find((x) => x.id === page.templateId) ?? templates[0]
@@ -66,7 +66,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
   const goTo = (i: number) => article.current?.querySelectorAll('.prose > :is(h1, h2, h3)')[i]?.scrollIntoView({ behavior: 'smooth' })
   const toc = headings.length > 1 && <ol className="toc">{headings.map((x, i) => <li key={i} className={`l${x.level}`}><button onClick={() => goTo(i)}>{x.text}</button></li>)}</ol>
   const tabs = (
-    <div className="tabs">
+    <div className={editing ? 'tabs' : `tabs w-${t.width}`}>
       <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
       <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
       <StatePick page={page} />
@@ -80,20 +80,24 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
       <button className="btn ghost" onClick={remove} title="Eliminar página" aria-label="Eliminar página"><Trash2 /></button>
     </div>
   )
+  // A la altura del título; en el móvil, debajo de él.
+  const box = (sideCover || sideFacts || (editing && t.cover === 'lateral')) && <aside className={t.aside === 'limpia' ? 'infobox clean' : 'infobox'}>{t.aside !== 'limpia' && <h2>{page.title || 'Sin título'}</h2>}{editing && t.cover === 'lateral' ? <CoverInput page={page} url={cover} up={up} /> : sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>
   return (
-    <main className={editing && wide ? 'page with-kit' : 'page'}>
+    <main className={editing ? 'page desk-on' : 'page'}>
       {toc && <Side><nav aria-label="Contenido"><h2>Contenido</h2><button className="toc-top" onClick={() => article.current?.scrollIntoView({ behavior: 'smooth' })}>Inicio</button>{toc}</nav></Side>}
+      <div className="bar" ref={setBar} />
+      {tabs}
+      {editing && !wide && <Kit page={page} templates={templates} up={up} />}
+      <div className={editing && wide ? 'desk' : undefined}>
       <article ref={article} className={`sheet w-${t.width} f-${t.font}`} style={{ '--accent': page.color } as React.CSSProperties}>
-        {editing && <>{tabs}{!wide && <Kit page={page} templates={templates} up={up} />}</>}
-        <div className="bar" ref={setBar} />
+        {roomy && box}
         {editing ? <div className="titling">
           <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" />
           <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
         </div> : <><h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}</>}
-        {!editing && tabs}
         {voice && <ReadAloud title={page.title} doc={doc} onClose={() => setVoice(false)} />}
         {t.cover === 'banda' && (editing ? <CoverInput page={page} url={cover} up={up} className="banner" /> : cover && <img className="banner" src={cover} alt="" />)}
-        {(sideCover || sideFacts || (editing && t.cover === 'lateral')) && <aside className={t.aside === 'limpia' ? 'infobox clean' : 'infobox'}>{t.aside !== 'limpia' && <h2>{page.title || 'Sin título'}</h2>}{editing && t.cover === 'lateral' ? <CoverInput page={page} url={cover} up={up} /> : sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
+        {!roomy && box}
         {t.fields === 'arriba' && facts}
         {!editing && toc && <details className="toc-inline"><summary>Contenido</summary>{toc}</details>}
         {!editing && !page.excerpt && !usedImages(doc).length && <p className="hint">Esta página todavía no tiene texto. <button className="link" onClick={() => edit(true)}>Empezar a escribir</button></p>}
@@ -103,6 +107,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
         {!editing && <Footer page={page} />}
       </article>
       {editing && wide && <Kit page={page} templates={templates} up={up} side />}
+      </div>
       {past && <History page={page} onClose={() => setPast(false)} onRestore={() => { setPast(false); dispatchEvent(new CustomEvent('pagina-cambiada', { detail: page.id })) }} />}
     </main>
   )

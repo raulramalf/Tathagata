@@ -213,7 +213,7 @@ textarea { resize: vertical }
 
 /* Página */
 .sheet { width: 100% }
-.w-estrecha { max-width: 640px } .w-media { max-width: 820px } .w-ancha { max-width: none }
+.w-estrecha { max-width: 640px } .w-media { max-width: 820px } .w-ancha { max-width: 1160px }
 .sheet > h1 { padding-bottom: 4px }
 .f-sans .prose { font-family: var(--sans) }
 .tabs { display: flex; align-items: center; gap: 6px; margin: 10px 0 18px; font-size: 15px }
@@ -539,7 +539,7 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
 
 /* Guía de uso */
 .guide > input { width: 100%; margin: 14px 0 }
-.guide section { padding: 26px 0 8px; scroll-margin-top: 70px }
+.guide > section { padding: 26px 0 8px; scroll-margin-top: 70px }
 .guide section h2 { font: 700 26px/1.2 var(--title) }
 .guide h2 { display: flex; align-items: center; gap: 10px; margin-bottom: 4px } .guide h2 svg { color: var(--link); flex: none }
 .guide details { border-bottom: 1px solid var(--line) } .guide details:first-of-type { margin-top: 12px; border-top: 1px solid var(--line) }
@@ -611,9 +611,11 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
 .kit-tabs > button b { min-width: 20px; padding: 0 5px; border-radius: 3px; background: var(--soft); font-size: 13px; line-height: 20px; text-align: center }
 .kit-panel { position: relative; padding: 14px 52px 16px 16px; border-top: 1px solid var(--line) }
 .kit-panel > section { max-width: 560px } .kit-panel > .close { position: absolute; top: 8px; right: 8px }
-.titling { display: grid; gap: 8px; margin: 16px 0 18px } .titling .sub-in { margin: 0 }
-.with-kit { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 30px; align-content: start }
-.kit.side { position: sticky; top: 0; align-self: start; max-height: calc(100vh - 130px); overflow-y: auto; margin: 10px 0 0 }
+.titling { display: grid; gap: 8px; margin: 0 0 18px } .titling .sub-in { margin: 0 }
+.desk { display: grid; grid-template-columns: minmax(0, 1240px) minmax(250px, 340px); justify-content: space-between; gap: 32px; align-items: start }
+.desk > .sheet { min-height: calc(100vh - 190px); padding-right: 36px; border-right: 1px solid var(--edge) }
+.desk-on .sheet :is(h1, h2, h3) { scroll-margin-top: 100px }
+.kit.side { position: sticky; top: 76px; max-height: calc(100vh - 190px); overflow-y: auto; margin: 0 }
 .side .kit-tabs { display: grid } .side .kit-tabs > button { width: 100%; min-height: 40px } .side .kit-tabs > button b { margin-left: auto }
 .side .kit-panel { padding: 8px 10px 18px; border: 0 } .side .kit-panel section:first-child > h2:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .side .kit-panel .row.fact { flex-wrap: nowrap }
@@ -625,23 +627,13 @@ mark { background: light-dark(#ffe98a, #6b5a16); color: inherit; border-radius: 
 .cover-in > .icon { position: absolute; top: 8px; right: 8px; z-index: 1; width: 30px; height: 30px; min-width: 0; min-height: 0; padding: 6px; background: #10142ac4; color: #fff }
 @media (max-width: 760px) { .kit-tabs > button { padding: 4px 8px; font-size: 14px; gap: 5px } .title-in { font-size: 27px !important; padding-inline: 9px !important } }
 @media print { .kit, .bar { display: none !important } }
-.with-kit .tabs > a.btn span { display: none }
 
-/* Pantallas grandes: el contenido llena el ancho y crece un poco, en vez de dejar huecos */
-.editor-box .ProseMirror[contenteditable='true'] { min-height: 46vh }
-@media (min-width: 1500px) {
-  .home, .page.narrow > *, .lead { max-width: none } .page.narrow > :is(.field, .seg, .empty, .jot-new) { max-width: 900px }
-  .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(40px, 4vw, 90px); align-items: start }
-  .w-media { max-width: 1240px } .w-estrecha { max-width: 860px }
-  .prose { font-size: 19px } .f-elegante .prose { font-size: 22px }
-  .infobox { width: clamp(300px, 24%, 420px) } .infobox.clean { width: clamp(320px, 28%, 480px) } .infobox img { max-height: 460px }
-  .cover-in.none label { min-height: 260px }
-  .with-kit { grid-template-columns: minmax(0, 1fr) 310px; gap: 36px }
-  .sheet > .facts, .sheet > .notes { max-width: 820px }
-  .cards.albums { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 30px 28px }
-  .cards.rows { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(30px, 3vw, 60px) }
-  .boxes { grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)) } .boxes > .full:not(.tools) { grid-column: auto }
-  .start > * { padding: 22px 20px } .search { max-width: 820px }
-  .org-box { max-width: 300px }
-}
-@media (min-width: 2300px) { .cards.rows { grid-template-columns: repeat(3, minmax(0, 1fr)) } .cards.albums { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)) } }
+/* Hoja de una página: barra de formato pegada arriba, modo y acciones debajo, y la imagen a la altura del título */
+.desk-on > .tabs > a.btn span { display: none } .desk-on > .tabs { margin: 0 0 16px }
+.desk-on .toolbar { margin: -22px calc(-1 * clamp(16px, 2.6vw, 40px)) 8px; padding: 5px clamp(12px, 2vw, 30px); border-width: 0 0 1px; border-radius: 0 }
+.sheet > .infobox { margin-top: 4px } .sheet > h1 { margin-bottom: 14px } .sheet > h1:has(+ .sub) { margin-bottom: 0 } .sheet > .sub { margin-bottom: 18px }
+@media (min-width: 761px) { .desk-on .toolbar .icon:not(.drop) { width: 34px } .desk-on .toolbar .icon.drop { width: 42px } .desk-on .toolbar > i { margin: 0 3px } }
+.titling .title-in { background: none; border-color: transparent transparent var(--line); border-radius: 0; padding-left: 4px !important }
+.titling .title-in:hover { border-color: var(--line) } .titling .title-in:focus { border-color: var(--blue) }
+.editor-box .ProseMirror[contenteditable='true'] { min-height: 40vh }
+@media (min-width: 1700px) { .side .kit-tabs > button { min-height: 46px; font-size: 17px; gap: 11px } .side .kit-tabs > button svg { width: 20px; height: 20px } .kit.side { padding: 5px } .infobox.clean { width: min(350px, 34%) } }

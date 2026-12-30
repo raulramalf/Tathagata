@@ -108,13 +108,13 @@ export function Guide() {
       <p className="lead">Elige qué quieres hacer y pulsa para ver los pasos.</p>
       <input type="search" value={q} placeholder="¿Qué quieres hacer?" aria-label="Buscar en la guía" onChange={(e) => setQ(e.target.value)} />
       {!n && <div className="chips guide-topics">{TOPICS.map((t) => <button className="btn" key={t.id} onClick={() => jump(t.id)}>{t.title}</button>)}</div>}
-      <div className="duo">{[shown.slice(0, Math.ceil(shown.length / 2)), shown.slice(Math.ceil(shown.length / 2))].map((half, i) => <div key={i}>{half.map((t) => <section key={t.id} id={`guia-${t.id}`} ref={(e) => { if (e && wanted === t.id && !e.dataset.seen) { e.dataset.seen = '1'; e.scrollIntoView() } }}>
+      {shown.map((t) => <section key={t.id} id={`guia-${t.id}`} ref={(e) => { if (e && wanted === t.id && !e.dataset.seen) { e.dataset.seen = '1'; e.scrollIntoView() } }}>
         <h2><t.icon />{t.title}</h2>
         <p>{t.intro}{t.go && <> <Link to={t.go[0]}>{t.go[1]}</Link></>}</p>
         {t.items.map(([title, steps, note]) => <details key={title + !!n} open={!!n}><summary>{title}</summary>
           {steps.length > 1 ? <ol className="steps">{steps.map((s) => <li key={s}>{rich(s)}</li>)}</ol> : <p>{rich(steps[0])}</p>}
           {note && <p className="muted">{rich(note)}</p>}</details>)}
-      </section>)}</div>)}</div>
+      </section>)}
       {!shown.length && <Empty title="No hay nada con esas palabras"><button className="btn" onClick={() => setQ('')}>Ver toda la guía</button></Empty>}
     </main>
   )
