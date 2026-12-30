@@ -1,6 +1,6 @@
 /** Dónde se ejecuta la aplicación y cómo se instala en cada dispositivo. */
 export type System = 'windows' | 'mac' | 'ipad' | 'android' | 'otro'
-export const isDesktopApp = () => location.protocol === 'app:'
+export const isDesktopApp = () => typeof location !== 'undefined' && location.protocol === 'app:'
 export const isInstalled = () => isDesktopApp() || matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true
 
 /** El iPad se presenta como un Mac: solo se distingue porque tiene pantalla táctil. */

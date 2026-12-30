@@ -1,7 +1,7 @@
 {
   "name": "tathagata",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -30,6 +30,7 @@
     "d3-geo": "^3.1.2",
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
+    "earcut": "^3.3.0",
     "fflate": "^0.8.4",
     "lucide-react": "^1.96.0",
     "mammoth": "^1.13.1",
@@ -43,6 +44,7 @@
   "devDependencies": {
     "@types/d3-force": "^3.0.10",
     "@types/d3-geo": "^3.1.1",
+    "@types/earcut": "^3.0.0",
     "@types/geojson": "^7946.0.16",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",

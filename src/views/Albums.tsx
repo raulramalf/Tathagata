@@ -14,7 +14,7 @@ const STEP = 24
 
 /** Álbum como librillo: lomo de su color y tapa en un tono suave. */
 function Book({ album, to, info, progress }: { album: Album; to: string; info: string; progress: { done: number; total: number } }) {
-  const cover = useImage(album.coverId)
+  const cover = useImage(album.coverId, 280)
   return <Link className="book" draggable={false} style={{ '--c': album.color } as React.CSSProperties} to={to}>{cover && <img src={cover} alt="" draggable={false} />}<h3>{album.title || 'Sin título'}</h3><p>{info}{progress.total > 0 && <span>{progress.done}/{progress.total} completadas</span>}</p></Link>
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

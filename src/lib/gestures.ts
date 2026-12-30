@@ -61,14 +61,14 @@ export function attachGestures(el: HTMLElement, get: () => Handlers) {
 }
 
 /** Ajusta el lienzo al contenedor y a la densidad de píxeles. */
-export function fitCanvas(canvas: HTMLCanvasElement, onSize: () => void) {
+export function fitCanvas(canvas: HTMLCanvasElement, onSize: (w: number, h: number) => void) {
   const ro = new ResizeObserver(() => {
     const r = canvas.parentElement!.getBoundingClientRect(), d = devicePixelRatio || 1
-    canvas.width = Math.max(1, r.width * d)
-    canvas.height = Math.max(1, r.height * d)
+    canvas.width = Math.max(1, Math.round(r.width * d))
+    canvas.height = Math.max(1, Math.round(r.height * d))
     canvas.style.width = `${r.width}px`
     canvas.style.height = `${r.height}px`
-    onSize()
+    onSize(r.width, r.height)
   })
   ro.observe(canvas.parentElement!)
   return () => ro.disconnect()

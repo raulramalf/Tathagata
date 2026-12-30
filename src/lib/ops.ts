@@ -1,3 +1,4 @@
+import Dexie from 'dexie'
 import type { JSONContent } from '@tiptap/core'
 import { COLORS, ROOT, db, type Album, type Kind, type Page, type PageType, type Place, type Placement, type Relation, type Trash } from '../db'
 import { linkedPages, normalize, plainText, usedImages } from './text'
@@ -368,24 +369,28 @@ export async function collectImages(minAge = 24 * 3600_000) {
 /* ---------- Búsqueda ---------- */
 
 /** Devuelve ids de página que contienen todas las palabras, primero las que coinciden en el título. */
+interface Entry { id: string; title: string; rest: string; all: string }
+let entries: Promise<Entry[]> | null = null, forget: ReturnType<typeof setTimeout> | undefined
+Dexie.on('storagemutated', (parts) => { if (Object.keys(parts).some((k) => /\/(pages|contents|tags)\//.test(k))) entries = null })
+/** Texto de toda la biblioteca listo para buscar. Se rehace solo si algo cambia y se suelta al dejar de usarlo. */
+async function searchable(): Promise<Entry[]> {
+  const tags = new Map((await db.tags.toArray()).map((t) => [t.id, normalize(t.name)])), heads = new Map<string, Entry>(), out: Entry[] = []
+  await db.pages.each((p) => { heads.set(p.id, {
+    id: p.id, title: normalize(p.title), all: '',
+    rest: normalize([p.subtitle, p.notes ?? '', ...p.fields.flatMap((f) => [f.name, f.value])].join(' ')) + ' ' + p.tagIds.map((t) => tags.get(t)).join(' '),
+  }) })
+  await db.contents.each((c) => { const h = heads.get(c.id); if (h) { h.all = `${h.title} ${h.rest} ${c.text}`; out.push(h) } })
+  return out
+}
 export async function searchPages(query: string, limit = Infinity): Promise<string[]> {
   const words = normalize(query).split(/\s+/).filter(Boolean)
   if (!words.length) return []
-  const tags = new Map((await db.tags.toArray()).map((t) => [t.id, normalize(t.name)]))
-  const heads = new Map<string, { title: string; rest: string }>()
-  await db.pages.each((p) => heads.set(p.id, {
-    title: normalize(p.title),
-    rest: normalize([p.subtitle, p.notes ?? '', ...p.fields.flatMap((f) => [f.name, f.value])].join(' ')) + ' ' + p.tagIds.map((t) => tags.get(t)).join(' '),
-  }))
-  const hits: { id: string; score: number }[] = []
-  await db.contents.each((c) => {
-    const h = heads.get(c.id)
-    if (!h) return
-    const all = `${h.title} ${h.rest} ${c.text}`
-    if (!words.every((w) => all.includes(w))) return
-    const q = words.join(' ')
-    const score = h.title === q ? 4 : h.title.startsWith(q) ? 3 : words.every((w) => h.title.includes(w)) ? 2 : words.every((w) => h.rest.includes(w)) ? 1 : 0
-    hits.push({ id: c.id, score })
-  })
+  clearTimeout(forget)
+  forget = setTimeout(() => { entries = null }, 60_000)
+  const mine = entries ??= searchable()
+  mine.catch(() => { if (entries === mine) entries = null })
+  const q = words.join(' '), hits: { id: string; score: number }[] = []
+  for (const h of await mine) if (words.every((w) => h.all.includes(w)))
+    hits.push({ id: h.id, score: h.title === q ? 4 : h.title.startsWith(q) ? 3 : words.every((w) => h.title.includes(w)) ? 2 : words.every((w) => h.rest.includes(w)) ? 1 : 0 })
   return hits.sort((a, b) => b.score - a.score).slice(0, limit).map((h) => h.id)
 }

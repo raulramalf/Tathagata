@@ -1,3 +1,5 @@
+import { fillMesh, inside, outlines, unroll } from './mesh'
+import { RAD, camera } from './camera'
 import { parseHex, toHex, toHsv } from './color'
 import { tileLat, tileX, tileY, tileZoom } from './tiles'
 import 'fake-indexeddb/auto'
@@ -226,3 +228,24 @@ it('los colores van y vuelven sin cambiar', () => {
   for (const c of ['#000000', '#ffffff', '#ff0000', '#2050b8', '#7a7a7a', '#da9a12', '#a8326b']) expect(toHex(toHsv(c))).toBe(c)
   expect([parseHex('f00'), parseHex(' #2050B8 '), parseHex('rojo')]).toEqual(['#ff0000', '#2050b8', null])
 })
+
+describe('mallas del mapa', () => {
+  const area = (m: ReturnType<typeof fillMesh>) => { let sum = 0; for (let i = 0; i < m.index.length; i += 3) { const [a, b, c] = [0, 1, 2].map((j) => [m.verts[m.index[i + j] * 2] / RAD, m.verts[m.index[i + j] * 2 + 1] / RAD]); sum += Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])) / 2 } return sum }
+  it('cubre exactamente la zona, con huecos y a través del antimeridiano', () => {
+    const box = (x0: number, y0: number, x1: number, y1: number): Pair[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]
+    expect(area(fillMesh([{ polys: [[box(0, 0, 20, 10), box(5, 2, 15, 8)]] }]))).toBeCloseTo(140, 1)
+    const over = unroll([[170, 0], [-170, 0], [-170, 10], [170, 10], [170, 0]])
+    expect(area(fillMesh([{ polys: [[over]] }]))).toBeCloseTo(200, 1)
+    const o = outlines([[[over]]])
+    expect([inside(o, 0, [-175, 5]), inside(o, 0, [175, 5]), inside(o, 0, [160, 5])]).toEqual([true, true, false])
+  })
+  it('cierra por el polo un contorno que da la vuelta a la Tierra', () => {
+    const coast: Pair[] = []
+    for (let x = -180; x <= 180; x += 10) coast.push([x, -70])
+    expect(area(fillMesh([{ polys: [[unroll(coast)]] }]))).toBeCloseTo(7200, 0)
+  })
+  it('la cámara va y vuelve entre pantalla y mapa', () => {
+    for (const flat of [true, false]) { const c = camera({ lon: 170, lat: 40, k: 5000, w: 800, h: 600, flat }), p = c.project(c.locate([123, 456])!)!; expect(p[0]).toBeCloseTo(123, 6); expect(p[1]).toBeCloseTo(456, 6) }
+  })
+})
+type Pair = [number, number]

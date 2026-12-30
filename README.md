@@ -64,3 +64,10 @@ Principios del modelo:
 ## Créditos
 
 Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0). Población por país: Banco Mundial, 2018 (CC BY 4.0). Con conexión, relieve: Terrain Tiles (Mapzen y otras fuentes); satélite: Esri; calles: colaboradores de OpenStreetMap (ODbL). Monumentos y búsqueda: Wikipedia (CC BY-SA 4.0) y Nominatim, de OpenStreetMap. Letras: Jost, Cormorant Garamond y Libertinus Serif (OFL).
+
+## Rendimiento
+
+- El mapa se dibuja con WebGL: los contornos se trocean y triangulan en un proceso aparte (`src/lib/atlas.worker.ts`) y la tarjeta gráfica los proyecta en cada fotograma (`src/lib/globe.ts`). Sin WebGL hay un dibujo sencillo de reserva.
+- Si el equipo no llega a 60 fotogramas por segundo, baja la resolución del mapa solo mientras se mueve.
+- Los nodos se colocan en `src/lib/layout.worker.ts` y las miniaturas se preparan en `src/lib/pictures.worker.ts`.
+- El programa de escritorio guarda más imágenes del mapa que el navegador. Al llegar a 1,5 GB de memoria suelta parte, para no alcanzar los 2 GB.

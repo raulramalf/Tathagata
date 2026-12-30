@@ -64,13 +64,22 @@ export function Timeline() {
     })
     return { bars, ...lanes(bars) }
   }, [dated, range, k, total])
+  /** Solo se crean las páginas que caen en pantalla, con un margen. */
+  const inner = useRef<HTMLDivElement>(null), [win, setWin] = useState([0, 0, 0, 0])
+  const look = () => {
+    const el = box.current, r = inner.current?.getBoundingClientRect()
+    if (!el || !r) return
+    const x = Math.floor(el.scrollLeft / 400) * 400, y = Math.floor(-r.top / 400) * 400, next = [x - 400, x + el.clientWidth + 800, y - 400, y + innerHeight + 800]
+    setWin((o) => (o.every((v, i) => v === next[i]) ? o : next))
+  }
+  useEffect(() => { addEventListener('scroll', look, { capture: true, passive: true }); addEventListener('resize', look); return () => { removeEventListener('scroll', look, { capture: true }); removeEventListener('resize', look) } }, [])
   const change = (f: number, px = width / 2) => {
     const el = box.current
     if (!el || !range) return
     hold.current = { year: range.a + (el.scrollLeft + px) / k, at: px }
     setZoom((z) => Math.min(top, Math.max(1, Math.min(z, top) * f)))
   }
-  useLayoutEffect(() => { const h = hold.current; if (h && box.current && range) { box.current.scrollLeft = (h.year - range.a) * k - h.at; hold.current = null } }, [k])
+  useLayoutEffect(() => { const h = hold.current; if (h && box.current && range) { box.current.scrollLeft = (h.year - range.a) * k - h.at; hold.current = null } look() }, [k, place])
   const zoomBy = useRef(change)
   zoomBy.current = change
   useEffect(() => {
@@ -90,9 +99,9 @@ export function Timeline() {
       <div className="filters"><FilterFields value={filter} onChange={setFilter} /></div>
       {!pages.length ? <Empty title="Aún no hay páginas"><p>Cuando pongas fecha a tus páginas, aparecerán aquí en orden.</p></Empty> : <>
         <div className="time" ref={box} tabIndex={0} aria-label="Páginas ordenadas por época" hidden={!dated.length}>
-          {place && <div className="time-in" style={{ width: total, height: HEAD + place.count * ROW + 14 }}>
-            {ticks.map((t) => <span key={t} className="tick" style={{ left: (axis(t) - range!.a) * k }}><b>{yearLabel(t)}</b></span>)}
-            {place.bars.map(({ p, x, w, flip }) => (
+          {place && <div className="time-in" ref={inner} style={{ width: total, height: HEAD + place.count * ROW + 14 }}>
+            {ticks.filter((t) => { const x = (axis(t) - range!.a) * k; return x > win[0] - 200 && x < win[1] }).map((t) => <span key={t} className="tick" style={{ left: (axis(t) - range!.a) * k }}><b>{yearLabel(t)}</b></span>)}
+            {place.bars.filter((b) => { const y = HEAD + place.rows.get(b.id)! * ROW; return b.b > win[0] && b.a < win[1] && y > win[2] && y < win[3] }).map(({ p, x, w, flip }) => (
               <Link key={p.id} to={`/paginas/${p.id}`} className={flip ? 'span flip' : 'span'} title={`${p.title || 'Sin título'} · ${p.when!.text}`} style={{ left: x, width: w, top: HEAD + place.rows.get(p.id)! * ROW + 4, '--c': p.color } as React.CSSProperties}><span>{p.title || 'Sin título'}</span></Link>
             ))}
           </div>}

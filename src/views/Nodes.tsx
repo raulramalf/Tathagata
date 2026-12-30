@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, type Simulation, type SimulationNodeDatum } from 'd3-force'
 import { Crosshair, EyeOff, GitCompare, Maximize, Minus, Pin, Plus, SlidersHorizontal, Waypoints, X } from 'lucide-react'
 import { ROOT, db } from '../db'
-import { NO_FILTER, albumTree, compare, imageUrl, pageFilter, useAlbums, usePages, usePlacements, useRelationTypes, useTags, type Filter } from '../hooks'
+import { NO_FILTER, albumTree, compare, pageFilter, useAlbums, usePages, usePlacements, useRelationTypes, useTags, type Filter } from '../hooks'
 import { attachGestures, cssVar, fitCanvas, onTheme, type Handlers, type Pt } from '../lib/gestures'
-import { FONT, drawEdge, drawGrid, drawNode, drawPill, shade, thumbnail, type Theme } from '../lib/nodeArt'
+import { Edges, FONT, Stamps, drawGrid, drawNode, drawPill, shade, type Theme } from '../lib/nodeArt'
 import { albumNode, descendantAlbums, pagesInAlbum } from '../lib/ops'
+import { Boxes, textWidth } from '../lib/ink'
+import { squarePicture } from '../lib/pictures'
+import type { LayoutStart } from '../lib/layout.worker'
 import { matchRank, normalize } from '../lib/text'
 import { Empty, FilterFields, SavedViews } from '../ui'
 import { RelationForm, Relations } from './PageView'
@@ -31,7 +33,7 @@ interface Config {
 const START: Config = { filter: NO_FILTER, offAlbums: [], only: [], albumNodes: true, offTypes: [], links: 'elegidos', isolated: true, group: 'album', offGroups: [], hidden: [], focus: '', depth: 1, cam: { x: 0, y: 0, k: 1 } }
 interface SavedConfig extends Config { positions: Record<string, Pt> }
 interface Item { id: string; kind: 'page' | 'album'; title: string; coverId?: string; color: string; group: string; r: number }
-interface N extends SimulationNodeDatum { id: string; item: Item; r: number; x: number; y: number }
+interface N { id: string; item: Item; r: number; x: number; y: number; fx?: number; fy?: number; /** Orden en la colocación en curso. */ i: number }
 interface E { source: N; target: N; color: string; directed: boolean; label: string; dashed: boolean; bend: number; member?: boolean }
 const LIMIT = 500
 let memory = START
@@ -138,29 +140,28 @@ export function Nodes() {
   /* Lienzo */
   const canvas = useRef<HTMLCanvasElement>(null)
   const nodes = useRef(new Map<string, N>())
-  const shown = useRef<{ nodes: N[]; edges: E[] }>({ nodes: [], edges: [] })
-  const sim = useRef<Simulation<N, undefined>>(undefined)
+  const shown = useRef<{ nodes: N[]; edges: E[]; /** De mayor a menor, para rotular. */ ranked: N[] }>({ nodes: [], edges: [], ranked: [] })
+  const sim = useRef<Worker>(undefined), run = useRef(0), placed = useRef(false)
+  const stamps = useRef(new Stamps(24)), room = useRef<Pt>([1, 1]), theme = useRef<Theme | null>(null)
   const cam = useRef({ ...c.cam })
   const hover = useRef<string | null>(null)
   const grabbed = useRef<N | null>(null)
   const frame = useRef(0)
   // Encuadra al entrar o al cambiar de entorno, hasta que el usuario mueve la vista.
   const autoFit = useRef(c.cam === START.cam)
-  const size = () => { const r = canvas.current!.getBoundingClientRect(); return [r.width, r.height] }
+  const size = () => room.current
   const world = (p: Pt): Pt => { const [w, h] = size(); return [(p[0] - w / 2) / cam.current.k - cam.current.x, (p[1] - h / 2) / cam.current.k - cam.current.y] }
   const hit = (p: Pt) => {
     const [x, y] = world(p), slack = 6 / cam.current.k
     return shown.current.nodes.findLast((n) => Math.hypot(n.x - x, n.y - y) < n.r + slack)
   }
 
-  const pictures = useRef(new Map<string, HTMLCanvasElement | null>())
+  const pictures = useRef(new Map<string, CanvasImageSource | null>())
   const picture = (id?: string) => {
     if (!id) return
     if (!pictures.current.has(id)) {
       pictures.current.set(id, null)
-      const img = new Image()
-      img.onload = () => { if (img.naturalWidth) pictures.current.set(id, thumbnail(img)); redraw() }
-      imageUrl(id).then((u) => { if (u) img.src = u })
+      squarePicture(id, 192).then((img) => { if (img) { pictures.current.set(id, img); redraw() } }, () => {})
     }
     return pictures.current.get(id) ?? undefined
   }
@@ -169,52 +170,77 @@ export function Nodes() {
     frame.current = 0
     const cv = canvas.current
     if (!cv) return
-    const g = cv.getContext('2d')!, d = devicePixelRatio || 1, [w, h] = size(), { x, y, k } = cam.current, s = 1 / k
-    const theme: Theme = { ink: cssVar('--ink'), dim: cssVar('--dim'), bg: cssVar('--bg'), raise: cssVar('--raise'), line: cssVar('--line') }
+    const g = cv.getContext('2d')!, d = devicePixelRatio || 1, [w, h] = size(), { x, y, k } = cam.current, s = 1 / k, ink = stamps.current
+    const look = theme.current ??= { ink: cssVar('--ink'), dim: cssVar('--dim'), bg: cssVar('--bg'), raise: cssVar('--raise'), line: cssVar('--line') }
+    ink.until = performance.now() + 5; ink.late = false
     g.setTransform(d, 0, 0, d, 0, 0)
     g.clearRect(0, 0, w, h)
-    drawGrid(g, w, h, cam.current, theme.line)
-    g.translate(w / 2, h / 2); g.scale(k, k); g.translate(x, y)
-    const { nodes: ns, edges: es } = shown.current
-    const lit = [hover.current, selected].find((id) => id && ns.some((n) => n.id === id)) ?? null
+    drawGrid(g, w, h, cam.current, look.line)
+    if (!placed.current) return
+    const { edges: es, ranked } = shown.current, X = (v: number) => (v + x) * k + w / 2, Y = (v: number) => (v + y) * k + h / 2
+    const inside = (n: N, pad = 0) => { const a = X(n.x), b = Y(n.y), r = n.r * k + pad; return a > -r && b > -r && a < w + r && b < h + r }
+    const ns = shown.current.nodes.filter((n) => inside(n, 10))
+    const lit = [hover.current, selected].find((id) => id && shown.current.nodes.some((n) => n.id === id)) ?? null
     const near = new Set<string>(lit ? [lit] : [])
     if (lit) for (const e of es) { if (e.source.id === lit) near.add(e.target.id); if (e.target.id === lit) near.add(e.source.id) }
-    const dark = +(theme.bg.match(/\d+/)?.[0] ?? 255) < 90, tone = (color: string) => (dark ? shade(color, 0.28) : color)
-    const fade = (on: boolean) => (!lit || on ? 1 : 0.2)
+    const dark = +(look.bg.match(/\d+/)?.[0] ?? 255) < 90, tone = (color: string) => (dark ? shade(color, 0.28) : color)
+    const discs = new Boxes()
+    for (const n of ns) { const r = n.r * k; discs.add([X(n.x) - r, Y(n.y) - r, X(n.x) + r, Y(n.y) + r]) }
 
-    const captions: { e: E; at: Pt; on: boolean }[] = []
+    const captions: { e: E; at: Pt }[] = [], lines = new Edges(), few = es.length <= 30 || k > 1.3
+    const x0 = -w / 2 / k - x, x1 = w / 2 / k - x, y0 = -h / 2 / k - y, y1 = h / 2 / k - y
     for (const e of es) {
-      const on = !!lit && (e.source.id === lit || e.target.id === lit)
-      g.globalAlpha = lit ? (on ? 1 : 0.13) : e.member ? 0.4 : 0.8
-      const at = drawEdge(g, e.source, e.target, { ...e, color: tone(e.color), width: (on ? 2.4 : e.member ? 1.2 : 1.6) / Math.max(k, 0.6) })
-      const room = Math.hypot(e.source.x - e.target.x, e.source.y - e.target.y) * k
-      if (at && e.label && room > 130 && (on || (!lit && (es.length <= 30 || k > 1.3)))
-        && (on || !ns.some((n) => Math.abs(n.x - at[0]) < n.r + e.label.length * 3.4 * s && Math.abs(n.y - at[1]) < n.r + 10 * s))) captions.push({ e, at, on })
+      const { source: a, target: b } = e, far = Math.hypot(a.x - b.x, a.y - b.y), pad = far * Math.abs(e.bend) + 20
+      if (Math.max(a.x, b.x) < x0 - pad || Math.min(a.x, b.x) > x1 + pad || Math.max(a.y, b.y) < y0 - pad || Math.min(a.y, b.y) > y1 + pad) continue
+      const on = !!lit && (a.id === lit || b.id === lit)
+      const at = lines.add(a, b, { color: tone(e.color), directed: e.directed, dashed: e.dashed, bend: e.bend, width: (on ? 2.4 : e.member ? 1.2 : 1.6) / Math.max(k, 0.6), alpha: lit ? (on ? 1 : 0.13) : e.member ? 0.4 : 0.8 }, k)
+      if (!at || !e.label || far * k <= 130 || !(on || (!lit && few))) continue
+      const half = e.label.length * 3.4
+      if (on || !discs.hits([X(at[0]) - half, Y(at[1]) - 10, X(at[0]) + half, Y(at[1]) + 10])) captions.push({ e, at })
     }
+    g.save(); g.translate(w / 2, h / 2); g.scale(k, k); g.translate(x, y)
+    lines.draw(g)
+    // Con imagen se usa una copia ya recortada, a la escala más parecida; los demás son simples círculos.
     for (const n of ns) {
-      g.globalAlpha = fade(near.has(n.id))
-      drawNode(g, n, { color: n.item.color, album: n.item.kind === 'album', image: picture(n.item.coverId), k, active: n.id === selected || n.id === connect || n.id === hover.current, theme })
+      const { item } = n, active = n.id === selected || n.id === connect || n.id === hover.current, image = picture(item.coverId)
+      const o = { color: item.color, album: item.kind === 'album', image, k, active, theme: look }
+      g.globalAlpha = !lit || near.has(n.id) ? 1 : 0.2
+      if (!image || n.r * k < 8 || n.r * k * d > 220) { drawNode(g, n, o); continue }
+      const scale = 2 ** (Math.ceil(Math.log2(k * d) * 2) / 2), half = n.r + 7, side = 2 * half * scale
+      const c = ink.get(`${item.coverId}|${n.r}|${item.color}|${o.album}|${active}|${scale}|${look.raise}`, side, side, (p) => { p.scale(scale, scale); drawNode(p, { x: half, y: half, r: n.r }, { ...o, k: 9 }) })
+      if (c) g.drawImage(c, n.x - half, n.y - half, 2 * half, 2 * half); else drawNode(g, n, { ...o, image: undefined })
     }
     g.globalAlpha = 1
-    for (const { e, at } of captions) drawPill(g, e.label, ...at, { s, size: 12, weight: 500, color: theme.ink, fill: theme.raise, border: tone(e.color) })
+    for (const { e, at } of captions) drawPill(g, e.label, ...at, { s, size: 12, weight: 500, color: look.ink, fill: look.raise, border: tone(e.color) })
+    g.restore()
 
     /* Títulos: primero los destacados y los más conectados; los que se pisarían esperan al acercarse. */
-    const boxes: number[][] = captions.map(({ e, at }) => { const half = (e.label.length * 3.4 + 10) * s; return [at[0] - half, at[1] - 11 * s, at[0] + half, at[1] + 11 * s] })
-    let left = ns.length <= 60 ? Infinity : k < 0.45 ? 30 : k < 0.8 ? 70 : 200
-    const u = 1 / Math.min(Math.max(k, 0.01), 1.5)
-    for (const n of [...ns].sort((a, b) => +near.has(b.id) - +near.has(a.id) || b.r - a.r)) {
-      const strong = n.id === lit, on = near.has(n.id), t = n.item.title || 'Sin título', text = t.length > 30 ? `${t.slice(0, 29).trimEnd()}…` : t
-      g.font = `${strong ? 700 : 600} ${13.5 * u}px ${FONT}`
-      const half = g.measureText(text).width / 2 + 3 * u, y0 = n.y + n.r + 7 * u, box = [n.x - half, y0, n.x + half, y0 + 16 * u]
-      if (!strong && (left <= 0 || boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])
-        || ns.some((o) => o !== n && o.x + o.r > box[0] && o.x - o.r < box[2] && o.y + o.r > box[1] && o.y - o.r < box[3]))) continue
+    const boxes = new Boxes()
+    for (const { e, at } of captions) { const half = e.label.length * 3.4 + 10; boxes.add([X(at[0]) - half, Y(at[1]) - 11, X(at[0]) + half, Y(at[1]) + 11]) }
+    let left = shown.current.nodes.length <= 60 ? Infinity : k < 0.45 ? 30 : k < 0.8 ? 70 : 200
+    const u = k / Math.min(Math.max(k, 0.01), 1.5)
+    for (const first of lit ? [true, false] : [false]) for (const n of ranked) {
+      const on = near.has(n.id)
+      if (on !== first || !inside(n, 160)) continue
+      const strong = n.id === lit
+      if (!strong && left <= 0) break
+      const t = n.item.title || 'Sin título', text = t.length > 30 ? `${t.slice(0, 29).trimEnd()}…` : t, weight = strong ? 700 : 600
+      const tw = textWidth(text, `${weight} 13.5px ${FONT}`) * u, half = tw / 2 + 3 * u, cx = X(n.x), top = Y(n.y) + n.r * k + 7 * u, box: [number, number, number, number] = [cx - half, top, cx + half, top + 16 * u]
+      if (!strong) {
+        if (boxes.hits(box)) continue
+        // Su propio círculo queda por encima; solo estorban los demás.
+        if (discs.hits(box)) continue
+      }
       left--
-      boxes.push(box)
+      boxes.add(box)
+      const write = (p: CanvasRenderingContext2D, px: number, py: number) => { p.font = `${weight} ${13.5 * u}px ${FONT}`; p.textAlign = 'center'; p.lineJoin = 'round'; p.lineWidth = 4 * u; p.strokeStyle = look.bg; p.strokeText(text, px, py); p.fillStyle = look.ink; p.fillText(text, px, py) }
       g.globalAlpha = lit ? (on ? 1 : 0.28) : 1
-      g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 4 * u; g.strokeStyle = theme.bg
-      g.strokeText(text, n.x, y0 + 13 * u); g.fillStyle = theme.ink; g.fillText(text, n.x, y0 + 13 * u)
+      if (u > 1.01) { write(g, cx, top + 13 * u); continue }
+      const cw = tw + 8, c = ink.get(`t${text}|${weight}|${look.ink}|${look.bg}`, cw * d, 24 * d, (p) => { p.scale(d, d); write(p, cw / 2, 16) })
+      if (c) g.drawImage(c, Math.round((cx - cw / 2) * d) / d, Math.round((top - 3) * d) / d, c.width / d, c.height / d)
     }
     g.globalAlpha = 1
+    if (ink.late) redraw()
   }
   const drawRef = useRef(draw)
   drawRef.current = draw
@@ -232,14 +258,20 @@ export function Nodes() {
     camLater(); redraw()
   }
 
+  // Va antes que el resto: la colocación se calcula en este proceso.
+  useEffect(() => {
+    const w = sim.current = new Worker(new URL('../lib/layout.worker.ts', import.meta.url), { type: 'module' })
+    return () => { w.terminate(); sim.current = undefined; pictures.current.forEach((p) => { if (p instanceof ImageBitmap) p.close() }); pictures.current.clear() }
+  }, [])
   useEffect(() => {
     if (!graph || !positions) return
     const pins = new Map(positions.map((p) => [p.id, p]))
     const anchors = new Map([...new Set(graph.list.map((x) => x.group))].map((id, i, all) => [id, [Math.cos((i / all.length) * 6.283) * 85 * Math.sqrt(graph.list.length), Math.sin((i / all.length) * 6.283) * 85 * Math.sqrt(graph.list.length)] as Pt]))
     const ns = graph.list.map((item, i) => {
       const old = nodes.current.get(item.id), pin = pins.get(item.id)
-      const n: N = old ?? { id: item.id, item, r: 9, x: Math.cos(i * 2.4) * 42 * Math.sqrt(i + 1), y: Math.sin(i * 2.4) * 42 * Math.sqrt(i + 1) }
+      const n: N = old ?? { id: item.id, item, r: 9, i, x: Math.cos(i * 2.4) * 42 * Math.sqrt(i + 1), y: Math.sin(i * 2.4) * 42 * Math.sqrt(i + 1) }
       n.item = item
+      n.i = i
       n.r = item.r
       if (n !== grabbed.current) { n.fx = pin?.x; n.fy = pin?.y; if (pin) { n.x = pin.x; n.y = pin.y } }
       nodes.current.set(item.id, n)
@@ -253,28 +285,28 @@ export function Nodes() {
       const side = from < to ? 1 : -1
       return { ...e, source: at.get(from)!, target: at.get(to)!, bend: side * (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.24 + side * 0.07 }
     })
-    shown.current = { nodes: ns, edges: es }
-    sim.current?.stop()
+    shown.current = { nodes: ns, edges: es, ranked: [...ns].sort((a, b) => b.r - a.r) }
     const grouped = c.group === 'etiqueta' || (c.group === 'album' && !c.albumNodes && !c.focus)
-    const s = forceSimulation(ns)
-      .force('charge', forceManyBody<N>().strength(-620).distanceMax(800))
-      .force('link', forceLink<N, any>(es.map((e) => ({ source: e.source, target: e.target, member: e.member }))).distance((e) => (e.member ? 120 : 175)).strength((e) => (grouped ? 0.12 : e.member ? 0.3 : 0.45)))
-      .force('hit', forceCollide<N>((n) => n.r + 24))
-      .force('x', forceX<N>((n) => (grouped ? anchors.get(n.item.group)?.[0] ?? 0 : 0)).strength(grouped ? 0.22 : 0.05))
-      .force('y', forceY<N>((n) => (grouped ? anchors.get(n.item.group)?.[1] ?? 0 : 0)).strength(grouped ? 0.22 : 0.05))
-      .stop()
-    sim.current = s
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) s.tick(300)
-    else { s.tick(autoFit.current ? 120 : 1); s.on('tick', () => (autoFit.current ? fit() : redraw())).alpha(Math.max(0.15, s.alpha())).restart() }
-    if (autoFit.current) fit()
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches, w = sim.current!, mine = ++run.current
+    w.onmessage = ({ data }: MessageEvent<{ run: number; at: Float32Array }>) => {
+      if (data.run !== mine) return
+      ns.forEach((n, i) => { if (n !== grabbed.current) { n.x = data.at[i * 2]; n.y = data.at[i * 2 + 1] } })
+      placed.current = true
+      if (autoFit.current) fit(); else redraw()
+    }
+    w.postMessage({ start: {
+      run: mine, grouped, still, ahead: still ? 300 : autoFit.current ? 120 : 1,
+      nodes: ns.map((n) => { const a = grouped ? anchors.get(n.item.group) : undefined; return { x: n.x, y: n.y, r: n.r, fx: n.fx, fy: n.fy, ax: a?.[0] ?? 0, ay: a?.[1] ?? 0 } }),
+      links: es.map((e) => ({ source: e.source.i, target: e.target.i, member: e.member })),
+    } satisfies LayoutStart })
     redraw()
-    return () => { s.stop() }
+    return () => { run.current++; w.postMessage({ stop: true }) }
   }, [graph, positions])
 
   const handlers = useRef<Handlers>(null!)
   handlers.current = {
     grab: (p) => { const n = connect === null ? hit(p) : undefined; grabbed.current = n ?? null; return !!n },
-    drag: (p) => { const n = grabbed.current; if (!n) return; autoFit.current = false; [n.x, n.y] = world(p); n.fx = n.x; n.fy = n.y; sim.current?.alpha(Math.max(0.12, sim.current.alpha())).restart(); redraw() },
+    drag: (p) => { const n = grabbed.current; if (!n) return; autoFit.current = false; [n.x, n.y] = world(p); n.fx = n.x; n.fy = n.y; sim.current?.postMessage({ run: run.current, move: { i: n.i, x: n.x, y: n.y } }); redraw() },
     drop: () => { const n = grabbed.current; grabbed.current = null; if (n?.fx != null && n.fy != null) db.positions.put({ id: n.id, x: n.fx, y: n.fy }) },
     pan: (dx, dy) => { autoFit.current = false; cam.current.x += dx / cam.current.k; cam.current.y += dy / cam.current.k; camLater(); redraw() },
     zoom: (at, f) => {
@@ -302,9 +334,9 @@ export function Nodes() {
   const ready = !!pages
   useEffect(() => {
     if (!canvas.current) return
-    const off = [attachGestures(canvas.current, () => handlers.current), fitCanvas(canvas.current, redraw), onTheme(redraw)]
+    const off = [attachGestures(canvas.current, () => handlers.current), fitCanvas(canvas.current, (w, h) => { room.current = [w, h]; if (autoFit.current) fit(); drawRef.current() }), onTheme(() => { theme.current = null; stamps.current.clear(); redraw() })]
     document.fonts?.ready.then(redraw)
-    return () => { off.forEach((f) => f()); clearTimeout(camTimer.current); cancelAnimationFrame(frame.current); frame.current = 0 }
+    return () => { off.forEach((f) => f()); clearTimeout(camTimer.current); cancelAnimationFrame(frame.current); frame.current = 0; stamps.current.clear() }
   }, [ready])
   useEffect(redraw)
 

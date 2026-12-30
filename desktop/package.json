@@ -1,12 +1,15 @@
 {
   "name": "tathagata-escritorio",
   "productName": "Tathagata",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Biblioteca personal de conocimiento",
   "author": "Tathagata",
   "homepage": "https://tathagata-seven.vercel.app",
-  "repository": { "type": "git", "url": "https://github.com/raulramalf/Tathagata.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/raulramalf/Tathagata.git"
+  },
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
@@ -22,13 +25,69 @@
   "build": {
     "appId": "app.tathagata.escritorio",
     "productName": "Tathagata",
-    "files": ["main.cjs", "package.json"],
-    "extraResources": [{ "from": "../dist", "to": "web" }],
-    "electronLanguages": ["es", "es-419", "en", "en-US"],
-    "publish": [{ "provider": "github", "owner": "raulramalf", "repo": "Tathagata" }],
-    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "artifactName": "Tathagata-Windows.${ext}" },
-    "nsis": { "oneClick": true, "perMachine": false, "language": "3082", "installerLanguages": ["es_ES"], "deleteAppDataOnUninstall": false },
-    "mac": { "target": [{ "target": "dmg", "arch": ["universal"] }], "category": "public.app-category.education", "identity": "-", "hardenedRuntime": false, "gatekeeperAssess": false, "artifactName": "Tathagata-Mac.${ext}" },
-    "linux": { "target": ["dir"], "executableName": "tathagata" }
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dist",
+        "to": "web"
+      }
+    ],
+    "electronLanguages": [
+      "es",
+      "es-419",
+      "en",
+      "en-US"
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "raulramalf",
+        "repo": "Tathagata"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Tathagata-Windows.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "language": "3082",
+      "installerLanguages": [
+        "es_ES"
+      ],
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.education",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Tathagata-Mac.${ext}"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "executableName": "tathagata"
+    }
   }
 }

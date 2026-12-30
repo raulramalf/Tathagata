@@ -65,7 +65,7 @@ export function Colors({ value, onChange }: { value: string; onChange: (c: strin
 
 /** Imagen guardada o, si no hay, un icono con el color del elemento. */
 export function Cover({ imageId, color, album }: { imageId?: string; color: string; album?: boolean }) {
-  const url = useImage(imageId)
+  const url = useImage(imageId, 240)
   return (
     <div className="cover" aria-hidden>
       {url ? <img src={url} alt="" loading="lazy" /> : album ? <Folder color={color} /> : <FileText color={color} />}
@@ -74,7 +74,7 @@ export function Cover({ imageId, color, album }: { imageId?: string; color: stri
 }
 
 export function ImageInput({ value, onChange }: { value?: string; onChange: (id?: string) => void }) {
-  const url = useImage(value)
+  const url = useImage(value, 160)
   return (
     <div className="row">
       {url && <img src={url} alt="" className="thumb" />}

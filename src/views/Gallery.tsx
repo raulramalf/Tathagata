@@ -25,7 +25,7 @@ async function pictures(albumId: string): Promise<Pic[]> {
 }
 
 function Tile({ pic, onOpen }: { pic: Pic; onOpen: () => void }) {
-  const url = useImage(pic.imageId)
+  const url = useImage(pic.imageId, 240)
   return <button className="tile" onClick={onOpen} aria-label={`Ampliar: ${pic.text || pic.page}`}>{url && <img src={url} alt="" loading="lazy" />}<span>{pic.page}</span></button>
 }
 

@@ -25,8 +25,9 @@ export function drawGrid(g: CanvasRenderingContext2D, w: number, h: number, cam:
   while (step < 22) step *= 2
   while (step > 60) step /= 2
   const ox = (((w / 2 + cam.x * cam.k) % step) + step) % step, oy = (((h / 2 + cam.y * cam.k) % step) + step) % step
-  g.fillStyle = color
-  for (let x = ox; x < w; x += step) for (let y = oy; y < h; y += step) g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5)
+  g.fillStyle = color; g.beginPath()
+  for (let x = ox; x < w; x += step) for (let y = oy; y < h; y += step) g.rect(x - 0.75, y - 0.75, 1.5, 1.5)
+  g.fill()
 }
 
 export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { color: string; album?: boolean; image?: CanvasImageSource; k: number; active: boolean; theme: Theme }) {
@@ -44,24 +45,54 @@ export function drawNode(g: CanvasRenderingContext2D, n: Disc, o: { color: strin
   if (o.active) { circle(r + 4.5); g.strokeStyle = color; g.lineWidth = 2; g.stroke() }
 }
 
-/** Conexión curva que nace y termina en el borde de los nodos. Devuelve su punto medio. */
-export function drawEdge(g: CanvasRenderingContext2D, a: Disc, b: Disc, o: { color: string; directed: boolean; dashed: boolean; bend: number; width: number }): Pt | null {
-  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy)
-  if (len < a.r + b.r + 6) return null
-  const cx = (a.x + b.x) / 2 - dy * o.bend, cy = (a.y + b.y) / 2 + dx * o.bend
-  const from = Math.atan2(cy - a.y, cx - a.x), to = Math.atan2(b.y - cy, b.x - cx)
-  const tip = b.r + 5, head = o.directed ? 9 + o.width : 0
-  const sx = a.x + Math.cos(from) * (a.r + 5), sy = a.y + Math.sin(from) * (a.r + 5)
-  const tx = b.x - Math.cos(to) * tip, ty = b.y - Math.sin(to) * tip
-  g.strokeStyle = g.fillStyle = o.color; g.lineWidth = o.width; g.lineCap = 'round'
-  g.setLineDash(o.dashed ? [1, 6] : [])
-  g.beginPath(); g.moveTo(sx, sy); g.quadraticCurveTo(cx, cy, tx - Math.cos(to) * head * 0.7, ty - Math.sin(to) * head * 0.7); g.stroke()
-  g.setLineDash([])
-  if (o.directed) {
-    const p = (back: number, side: number) => [tx - Math.cos(to) * back - Math.sin(to) * side, ty - Math.sin(to) * back + Math.cos(to) * side] as const
-    g.beginPath(); g.moveTo(tx, ty); g.lineTo(...p(head, head * 0.46)); g.lineTo(...p(head * 0.7, 0)); g.lineTo(...p(head, -head * 0.46)); g.closePath(); g.fill()
+/** Conexiones del mismo aspecto, reunidas para trazarlas de una vez. */
+interface Strokes { color: string; width: number; dashed: boolean; alpha: number; lines: Path2D; heads: Path2D }
+export class Edges {
+  private sets = new Map<string, Strokes>()
+  /** Añade una conexión curva que nace y termina en el borde de los nodos. Devuelve su punto medio. */
+  add(a: Disc, b: Disc, o: { color: string; directed: boolean; dashed: boolean; bend: number; width: number; alpha: number }, k: number): Pt | null {
+    const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy)
+    if (len < a.r + b.r + 6) return null
+    const cx = (a.x + b.x) / 2 - dy * o.bend, cy = (a.y + b.y) / 2 + dx * o.bend, la = Math.hypot(cx - a.x, cy - a.y) || 1, lb = Math.hypot(b.x - cx, b.y - cy) || 1
+    const ux = (b.x - cx) / lb, uy = (b.y - cy) / lb, tip = b.r + 5, head = o.directed ? 9 + o.width : 0
+    const sx = a.x + ((cx - a.x) / la) * (a.r + 5), sy = a.y + ((cy - a.y) / la) * (a.r + 5), tx = b.x - ux * tip, ty = b.y - uy * tip
+    const key = `${o.color}|${o.width}|${o.dashed}|${o.alpha}`
+    let g = this.sets.get(key)
+    if (!g) this.sets.set(key, (g = { ...o, lines: new Path2D(), heads: new Path2D() }))
+    g.lines.moveTo(sx, sy); g.lines.quadraticCurveTo(cx, cy, tx - ux * head * 0.7, ty - uy * head * 0.7)
+    if (o.directed && head * k > 2) {
+      const h = g.heads, side = head * 0.46
+      h.moveTo(tx, ty); h.lineTo(tx - ux * head - uy * side, ty - uy * head + ux * side); h.lineTo(tx - ux * head * 0.7, ty - uy * head * 0.7); h.lineTo(tx - ux * head + uy * side, ty - uy * head - ux * side); h.closePath()
+    }
+    return [(sx + 2 * cx + tx) / 4, (sy + 2 * cy + ty) / 4]
   }
-  return [(sx + 2 * cx + tx) / 4, (sy + 2 * cy + ty) / 4]
+  draw(g: CanvasRenderingContext2D) {
+    g.lineCap = 'round'
+    for (const s of this.sets.values()) { g.globalAlpha = s.alpha; g.strokeStyle = g.fillStyle = s.color; g.lineWidth = s.width; g.setLineDash(s.dashed ? [1, 6] : []); g.stroke(s.lines); g.fill(s.heads) }
+    g.setLineDash([]); g.globalAlpha = 1
+  }
+}
+
+/** Dibujos repetidos (nodos con imagen, títulos) guardados ya pintados. Se sueltan los que hace más que no se usan. */
+export class Stamps {
+  private all = new Map<string, HTMLCanvasElement>()
+  private area = 0
+  private max: number
+  until = Infinity
+  late = false
+  constructor(megapixels: number) { this.max = megapixels * 1e6 }
+  /** Copia pintada de `w` por `h` píxeles, o nada si en este fotograma ya no queda tiempo para pintarla. */
+  get(key: string, w: number, h: number, paint: (g: CanvasRenderingContext2D) => void) {
+    let c = this.all.get(key)
+    if (c) { this.all.delete(key); this.all.set(key, c); return c }
+    if (performance.now() > this.until) { this.late = true; return }
+    c = document.createElement('canvas'); c.width = Math.ceil(w); c.height = Math.ceil(h)
+    paint(c.getContext('2d')!)
+    this.all.set(key, c); this.area += c.width * c.height
+    for (const [k, old] of this.all) { if (this.area <= this.max || old === c) break; this.area -= old.width * old.height; old.width = 0; this.all.delete(k) }
+    return c
+  }
+  clear() { for (const c of this.all.values()) c.width = 0; this.all.clear(); this.area = 0 }
 }
 
 /** Etiqueta en cápsula. `s` es el tamaño de una unidad de pantalla en el lienzo. */
@@ -71,14 +102,4 @@ export function drawPill(g: CanvasRenderingContext2D, text: string, x: number, y
   g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, 3)
   g.fillStyle = o.fill; g.fill(); g.strokeStyle = o.border; g.lineWidth = o.s; g.stroke()
   g.fillStyle = o.color; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 0.5 * o.s); g.textBaseline = 'alphabetic'
-}
-
-/** Recorta la imagen a un cuadrado pequeño: así cientos de iconos se dibujan sin perder fluidez. */
-export function thumbnail(img: HTMLImageElement, size = 256) {
-  const c = document.createElement('canvas'), side = Math.min(img.naturalWidth, img.naturalHeight)
-  c.width = c.height = size
-  const g = c.getContext('2d')!
-  g.imageSmoothingQuality = 'high'
-  g.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size)
-  return c
 }

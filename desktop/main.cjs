@@ -94,6 +94,15 @@ async function check(asked) {
   } catch { if (asked) say('No se ha podido comprobar', 'Revisa la conexión e inténtalo de nuevo.') }
 }
 
+/** Vigila que el programa entero no pase de 2 GB: antes de llegar, pide a la página que suelte imágenes guardadas. */
+const CEILING = 1500
+function watchMemory() {
+  setInterval(() => {
+    const mb = app.getAppMetrics().reduce((n, p) => n + p.memory.workingSetSize, 0) / 1024
+    if (win && mb > CEILING) win.webContents.executeJavaScript("dispatchEvent(new Event('poca-memoria'))").catch(() => {})
+  }, 15_000)
+}
+
 /** Arranque de prueba en los equipos que generan los instaladores: la aplicación debe pintarse y poder guardar. */
 async function verify() {
   const js = `new Promise(async (ok) => { for (let i = 0; i < 100 && !document.querySelector('main h1'); i++) await new Promise((r) => setTimeout(r, 200));
@@ -119,6 +128,7 @@ else {
     serve()
     Menu.setApplicationMenu(menu())
     open()
+    watchMemory()
     app.on('activate', () => { if (!win) open() })
     if (CHECK) { setTimeout(() => { console.error('Sin respuesta'); app.exit(1) }, 60_000); verify().catch((e) => { console.error(e); app.exit(1) }) }
     else if (app.isPackaged) setTimeout(() => check(false), 8000)
