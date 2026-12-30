@@ -137,7 +137,7 @@ export function Settings() {
         })}><ShieldCheck />Revisar y reparar</button>
           <button className="btn" disabled={!!busy} onClick={() => run('Vaciando…', async () => { await caches.delete('mapas'); return 'Mapas guardados vaciados. Se volverán a descargar cuando los mires.' })}>Vaciar mapas guardados</button>
           {!isDesktopApp() && <button className="btn" disabled={!!busy} onClick={() => run('Buscando…', async () => (await lookForUpdate()) ? 'Hay una versión nueva: pulsa «Actualizar» en el aviso.' : 'Tienes la última versión.')}><RefreshCw />Buscar versión nueva</button>}</div>
-        <p role="status" className="muted">{busy || msg}</p><p className="muted">Versión {__VERSION__}</p></section>
+        <p role="status" className="muted">{busy || msg}</p><p className="muted">Versión {__VERSION__} · <a href="/privacidad.html" target="_blank" rel="noreferrer">Privacidad</a> · <a href="/condiciones.html" target="_blank" rel="noreferrer">Condiciones</a></p></section>
       {noArticles && <section className="set"><h2>Artículos de muestra</h2><p>Añade dos artículos largos de Wikipedia, «Himalaya» y «Antiguo Egipto», con sus fotos y su zona en el mapa. No cambia nada de lo que ya tienes.</p>
         <button className="btn" onClick={() => run('Añadiendo artículos…', async () => { await loadArticles(); return 'Artículos añadidos. Los verás en Páginas y al pulsar sus zonas en el mapa.' })}>Añadir artículos</button></section>}
       {!!noWorld && <section className="set"><h2>Páginas de todo el mundo</h2><p>Añade {noWorld === WORLD ? WORLD : `las ${noWorld} que faltan de ${WORLD}`} páginas breves de distintas regiones, temas y épocas, para ver llenas la línea del tiempo, el mapa y los nodos. No cambia nada de lo que ya tienes.</p>
