@@ -75,7 +75,7 @@ Mapas: Natural Earth (dominio público). Ciudades y pueblos: GeoNames (CC BY 4.0
 ## Seguridad, copias y mantenimiento
 
 - **Política de contenido:** `vercel.json` y `desktop/main.cjs` llevan la misma (una prueba lo comprueba). Al usar un servicio externo nuevo hay que añadirlo en los dos.
-- **Google Drive** (`src/lib/drive.ts`): acceso `drive.file` desde el navegador, sin servidor. Necesita un ID de cliente OAuth de tipo «Aplicación web» con la URI `https://tathagata-seven.vercel.app/drive.html`. El ID es público: con la variable `VITE_GOOGLE_CLIENT` se incluye en la compilación y nadie tiene que escribirlo.
+- **Google Drive** (`src/lib/drive.ts`): acceso `drive.file` desde el navegador, sin servidor. Necesita un ID de cliente OAuth de tipo «Aplicación web» con la URI `https://tathagata-seven.vercel.app/drive.html`. El ID es público y está en `drive.ts`; la variable `VITE_GOOGLE_CLIENT` lo sustituye al compilar (vacía, cada usuario escribe el suyo).
 - **Archivos protegidos** (`src/lib/crypt.ts`): AES-GCM de 256 bits con clave PBKDF2-SHA-256 de 600.000 vueltas.
 - **Versiones:** la web nueva se descarga sola y se aplica cuando el usuario pulsa «Actualizar».
 - **Paletas:** se generan con `node scripts/build-palettes.mjs`, que falla si algún texto no tiene contraste suficiente.

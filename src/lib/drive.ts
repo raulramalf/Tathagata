@@ -15,7 +15,7 @@ import { apply, readLocal, HttpError } from './sync'
 const API = 'https://www.googleapis.com/drive/v3/files', UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files'
 const SCOPE = 'https://www.googleapis.com/auth/drive.file'
 /** Identificador público de la aplicación en Google. Si está puesto, el usuario no tiene que crear el suyo. */
-export const BUILT_IN = (import.meta.env?.VITE_GOOGLE_CLIENT as string | undefined) ?? ''
+export const BUILT_IN = (import.meta.env?.VITE_GOOGLE_CLIENT as string | undefined) ?? '617361163452-q826pfmj6o2d97ppgedr1qr7mncrk5ke.apps.googleusercontent.com'
 export const CLIENT = /^[\w-]+\.apps\.googleusercontent\.com$/
 
 type Meta = Omit<StoredImage, 'blob'>
@@ -33,7 +33,7 @@ const tell = (s: DriveStatus) => { status = { at: status.at, devices: status.dev
 
 const config = async () => (await db.kv.get('drive'))?.value as Config | undefined
 const save = async (c: Partial<Config>) => { const next = { device: uid(), on: false, client: '', ...(await config()), ...c }; await db.kv.put({ key: 'drive', value: next }); return next }
-export const driveClient = async () => { const c = await config(); return { on: !!c?.on, client: c?.client || BUILT_IN, sealed: !!c?.key } }
+export const driveClient = async () => { const c = await config(); return { on: !!c?.on, client: BUILT_IN || c?.client || '', sealed: !!c?.key } }
 
 /* ---------- Permiso de Google ---------- */
 
@@ -67,7 +67,7 @@ async function finish(a: Answer) {
 const readAnswer = () => { try { const a = localStorage.getItem('drive-vuelta'); if (a) return finish(JSON.parse(a)) } catch { localStorage.removeItem('drive-vuelta') } }
 
 /** Vuelve a pedir permiso: Google lo concede por una hora. */
-export async function renewDrive() { const c = await config(); if (c) askGoogle(c.client) }
+export async function renewDrive() { const c = await config(); if (c) askGoogle(BUILT_IN || c.client) }
 export async function setDrivePassword(password: string) {
   await save({ key: await keyFrom(password), salt: crypto.getRandomValues(new Uint8Array(16)) })
   await db.kv.delete('drive-enviado')
