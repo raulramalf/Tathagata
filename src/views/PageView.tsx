@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { JSONContent } from '@tiptap/core'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Eye, EyeOff, History as Clock, Link2, MapPin, Pencil, Plus, Presentation, Printer, Trash2, Volume2, Waypoints, X } from 'lucide-react'
+import { CalendarDays, Eye, EyeOff, FolderTree, History as Clock, ImagePlus, Layers, Link2, ListPlus, MapPin, Palette, Pencil, Plus, Presentation, Printer, Tag, Trash2, Volume2, Waypoints, X, type LucideIcon } from 'lucide-react'
 import { db, type Page, type Relation, type Template } from '../db'
 import { albumTree, locations, useAlbums, useImage, usePageTypes, usePages, usePlaces, usePlacements, useRelationTypes, useTags, useTemplates } from '../hooks'
 import { createRelation, deletePage, linkPlace, place, saveContent, setFav, typePages, uid, unplace, updatePage } from '../lib/ops'
+import { storeImage } from '../lib/ops'
 import { plainText, usedImages } from '../lib/text'
 import { Editor } from '../Editor'
 import { ago } from './Home'
@@ -14,7 +15,7 @@ import { ReadAloud, canSpeak } from '../ReadAloud'
 import { ignoreMention, linkIn, pending, type Named } from '../lib/mentions'
 import { PageCards } from './Study'
 import { WhenInput } from './Timeline'
-import { Colors, Empty, FavButton, Field, ImageInput, LiveText, Modal, Picker, Side, StatePick, TagInput, fail } from '../ui'
+import { Colors, Empty, FavButton, Field, LiveText, Modal, Picker, Side, StatePick, TagInput, fail } from '../ui'
 
 export function PageView() {
   const { id = '' } = useParams()
@@ -42,6 +43,7 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
   const editing = params.has('editar')
   const [initial] = useState(first ?? doc)
   const [past, setPast] = useState(false), [voice, setVoice] = useState(false)
+  const [bar, setBar] = useState<HTMLDivElement | null>(null)
   const article = useRef<HTMLElement>(null)
   const templates = useTemplates()
   const t = templates.find((x) => x.id === page.templateId) ?? templates[0]
@@ -62,52 +64,94 @@ function Sheet({ page, doc, first }: { page: Page; doc: JSONContent; first?: JSO
   const headings = headingsOf(doc)
   const goTo = (i: number) => article.current?.querySelectorAll('.prose > :is(h1, h2, h3)')[i]?.scrollIntoView({ behavior: 'smooth' })
   const toc = headings.length > 1 && <ol className="toc">{headings.map((x, i) => <li key={i} className={`l${x.level}`}><button onClick={() => goTo(i)}>{x.text}</button></li>)}</ol>
+  const tabs = (
+    <div className="tabs">
+      <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
+      <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
+      <StatePick page={page} />
+      {canSpeak() && <button className="btn ghost listen" aria-pressed={voice} title="Escuchar la página" onClick={() => setVoice(!voice)}><Volume2 /><span>Escuchar</span></button>}
+      <i />
+      <FavButton on={!!page.fav} onChange={(on) => setFav('page', page.id, on)} />
+      <Link className="btn ghost" to={`/presentar/pagina/${page.id}`} title="Presentar a pantalla completa" aria-label="Presentar"><Presentation /></Link>
+      <Link className="btn ghost" to={`/imprimir/pagina/${page.id}`} title="Imprimir o guardar en PDF" aria-label="Imprimir o guardar en PDF"><Printer /></Link>
+      <button className="btn ghost" title="Versiones anteriores" aria-label="Versiones anteriores" onClick={() => setPast(true)}><Clock /></button>
+      <Link className="btn ghost" to={`/nodos?foco=${page.id}`} title="Ver sus conexiones"><Waypoints /><span>Conexiones</span></Link>
+      <button className="btn ghost" onClick={remove} title="Eliminar página" aria-label="Eliminar página"><Trash2 /></button>
+    </div>
+  )
   return (
-    <main className={editing ? 'page sheet-wrap' : 'page'}>
+    <main className="page">
       {toc && <Side><nav aria-label="Contenido"><h2>Contenido</h2><button className="toc-top" onClick={() => article.current?.scrollIntoView({ behavior: 'smooth' })}>Inicio</button>{toc}</nav></Side>}
       <article ref={article} className={`sheet w-${t.width} f-${t.font}`} style={{ '--accent': page.color } as React.CSSProperties}>
-        {editing ? <LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" /> : <><h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}</>}
-        <div className="tabs">
-          <div className="seg" role="group" aria-label="Modo"><button className={editing ? '' : 'on'} aria-pressed={!editing} onClick={() => edit(false)}>Leer</button>
-          <button className={editing ? 'on' : ''} aria-pressed={editing} onClick={() => edit(true)}>Editar</button></div>
-          <StatePick page={page} />
-          {canSpeak() && <button className="btn ghost listen" aria-pressed={voice} title="Escuchar la página" onClick={() => setVoice(!voice)}><Volume2 /><span>Escuchar</span></button>}
-          <i />
-          <FavButton on={!!page.fav} onChange={(on) => setFav('page', page.id, on)} />
-          <Link className="btn ghost" to={`/presentar/pagina/${page.id}`} title="Presentar a pantalla completa" aria-label="Presentar"><Presentation /></Link>
-          <Link className="btn ghost" to={`/imprimir/pagina/${page.id}`} title="Imprimir o guardar en PDF" aria-label="Imprimir o guardar en PDF"><Printer /></Link>
-          <button className="btn ghost" title="Versiones anteriores" aria-label="Versiones anteriores" onClick={() => setPast(true)}><Clock /></button>
-          <Link className="btn ghost" to={`/nodos?foco=${page.id}`} title="Ver sus conexiones"><Waypoints /><span>Conexiones</span></Link>
-          <button className="btn ghost" onClick={remove} title="Eliminar página" aria-label="Eliminar página"><Trash2 /></button>
-        </div>
+        {editing && <>{tabs}<Kit page={page} templates={templates} up={up} /></>}
+        <div className="bar" ref={setBar} />
+        {editing ? <div className="titling">
+          <CoverInput page={page} up={up} />
+          <div><LiveText className="title-in" value={page.title} onSave={(title) => up({ title })} placeholder="Título de la página" aria-label="Título" />
+            <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" /></div>
+        </div> : <><h1>{page.title || 'Sin título'}</h1>{page.subtitle && <p className="sub">{page.subtitle}</p>}</>}
+        {!editing && tabs}
         {voice && <ReadAloud title={page.title} doc={doc} onClose={() => setVoice(false)} />}
-        {editing ? <>
-          <p className="hint">Escribe con libertad: los cambios se guardan solos. Pulsa «Leer» cuando termines.</p>
-          <LiveText className="sub-in" value={page.subtitle} onSave={(subtitle) => up({ subtitle })} placeholder="Descripción breve (opcional)" aria-label="Descripción breve" />
-        </> : null}
-        {cover && t.cover === 'banda' && <img className="banner" src={cover} alt="" />}
+        {!editing && cover && t.cover === 'banda' && <img className="banner" src={cover} alt="" />}
         {!editing && (sideCover || sideFacts) && <aside className={t.aside === 'limpia' ? 'infobox clean' : 'infobox'}>{t.aside !== 'limpia' && <h2>{page.title || 'Sin título'}</h2>}{sideCover && <img src={sideCover} alt="" />}{sideFacts}</aside>}
         {!editing && t.fields === 'arriba' && facts}
         {!editing && toc && <details className="toc-inline"><summary>Contenido</summary>{toc}</details>}
         {!editing && !page.excerpt && !usedImages(doc).length && <p className="hint">Esta página todavía no tiene texto. <button className="link" onClick={() => edit(true)}>Empezar a escribir</button></p>}
         <LinkPreview>
-          <div className={`body cols-${editing ? 1 : t.columns}`}><Editor doc={initial} editable={editing} onEdit={() => edit(true)} onSave={(d) => saveContent(page.id, d)} /></div>
+          <div className={`body cols-${editing ? 1 : t.columns}`}><Editor doc={initial} editable={editing} bar={bar} onEdit={() => edit(true)} onSave={(d) => saveContent(page.id, d)} /></div>
         </LinkPreview>
         {!editing && <Footer page={page} />}
       </article>
-      {editing && <aside className="aside" aria-label="Datos de la página">
-        <InAlbums page={page} />
-        <section><h2>Etiquetas</h2><TagInput value={page.tagIds} onChange={(tagIds) => up({ tagIds })} /></section>
-        <section><h2>Época</h2><WhenInput value={page.when} onChange={(when) => up({ when })} /></section>
-        <Facts page={page} up={up} />
-        <Appearance page={page} templates={templates} up={up} />
-        <Relations page={page} />
-        <Links page={page} />
-        <Places page={page} />
-        <PageCards page={page} />
-      </aside>}
       {past && <History page={page} onClose={() => setPast(false)} onRestore={() => { setPast(false); dispatchEvent(new CustomEvent('pagina-cambiada', { detail: page.id })) }} />}
     </main>
+  )
+}
+
+/** Todo lo que acompaña al texto, a mano encima del título. Se abre un apartado cada vez. */
+function Kit({ page, templates, up }: { page: Page; templates: Template[]; up: (c: Partial<Page>) => unknown }) {
+  const [open, setOpen] = useState('')
+  const placements = usePlacements() ?? []
+  const n = useLiveQuery(async () => ({
+    rel: await db.relations.where('from').equals(page.id).or('to').equals(page.id).count(),
+    places: await db.placeRefs.where('[kind+refId]').equals(['page', page.id]).count(),
+    cards: await db.cards.where('pageId').equals(page.id).count(),
+  }), [page.id])
+  const parts: [string, LucideIcon, number, () => ReactNode][] = [
+    ['Álbumes', FolderTree, placements.filter((x) => x.kind === 'page' && x.refId === page.id).length, () => <InAlbums page={page} />],
+    ['Etiquetas', Tag, page.tagIds.length, () => <section><h2>Etiquetas</h2><TagInput value={page.tagIds} onChange={(tagIds) => up({ tagIds })} /></section>],
+    ['Época', CalendarDays, page.when ? 1 : 0, () => <section><h2>Época</h2><WhenInput value={page.when} onChange={(when) => up({ when })} /></section>],
+    ['Datos', ListPlus, page.fields.filter((x) => x.value.trim()).length, () => <Facts page={page} up={up} />],
+    ['Relaciones', Waypoints, n?.rel ?? 0, () => <><Relations page={page} /><Links page={page} /></>],
+    ['Lugares', MapPin, n?.places ?? 0, () => <Places page={page} />],
+    ['Repaso', Layers, n?.cards ?? 0, () => <PageCards page={page} />],
+    ['Presentación', Palette, 0, () => <Appearance page={page} templates={templates} up={up} />],
+  ]
+  const part = parts.find(([name]) => name === open)
+  return (
+    <div className="kit">
+      <div className="kit-tabs" role="group" aria-label="Datos de la página">{parts.map(([name, Icon, count]) => (
+        <button key={name} aria-expanded={open === name} onClick={() => setOpen(open === name ? '' : name)}><Icon />{name}{count > 0 && <b>{count}</b>}</button>))}</div>
+      {part && <div className="kit-panel" key={open}>{part[3]()}<button className="icon close" aria-label={`Cerrar ${open}`} onClick={() => setOpen('')}><X /></button></div>}
+    </div>
+  )
+}
+
+/** Imagen de la página junto al título mientras se edita. */
+function CoverInput({ page, up }: { page: Page; up: (c: Partial<Page>) => unknown }) {
+  const url = useImage(page.coverId, 320)
+  return (
+    <div className="cover-in">
+      <label title={page.coverId ? 'Cambiar la imagen de la página' : 'Añadir la imagen de la página'}>
+        {url ? <img src={url} alt="Imagen de la página" /> : <><ImagePlus /><span>Añadir imagen</span></>}
+        <input type="file" accept="image/*" aria-label="Imagen principal" onChange={async (e) => {
+          const f = e.target.files?.[0]
+          e.target.value = ''
+          if (f) try { up({ coverId: await storeImage(f) }) } catch (err) { fail(err) }
+        }} />
+        {url && <span className="change"><Pencil />Cambiar</span>}
+      </label>
+      {page.coverId && <button className="icon" aria-label="Quitar la imagen" title="Quitar la imagen" onClick={() => up({ coverId: undefined })}><X /></button>}
+    </div>
   )
 }
 
@@ -208,7 +252,6 @@ function Appearance({ page, templates, up }: { page: Page; templates: Template[]
         <button className="btn" onClick={() => setDraft({ aside: 'caja', ...(current ?? templates[0]), id: uid(), name: '', builtin: undefined })}><Plus />Crear plantilla</button>
         {current && !current.builtin && <button className="btn" onClick={() => setDraft({ aside: 'caja', ...current })}>Modificar</button>}
       </div>
-      <span className="label">Imagen principal</span><ImageInput value={page.coverId} onChange={(coverId) => up({ coverId })} />
       <span className="label">Color</span><Colors value={page.color} onChange={(color) => up({ color })} />
       {draft && (
         <Modal title="Plantilla personalizada" onClose={() => setDraft(null)}>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { EditorContent, NodeViewWrapper, ReactNodeViewRenderer, useEditor, useEditorState, type Editor as TEditor, type NodeViewProps } from '@tiptap/react'
 import { Plugin } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -128,7 +129,7 @@ async function insertImages(editor: TEditor, files: Iterable<File>) {
 const imagesIn = (dt: DataTransfer | null) => [...(dt?.files ?? [])].filter((f) => f.type.startsWith('image/'))
 const mediaIn = (dt: DataTransfer | null) => [...(dt?.files ?? [])].filter((f) => /^(audio|video)\/|^application\/pdf$/.test(f.type))
 
-export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; editable: boolean; onSave: (doc: JSONContent) => unknown; onEdit: () => void }) {
+export function Editor({ doc, editable, bar, onSave, onEdit }: { doc: JSONContent; editable: boolean; /** Dónde se pinta la barra de formato. */ bar?: HTMLElement | null; onSave: (doc: JSONContent) => unknown; onEdit: () => void }) {
   const jump = useRef<number>(undefined)
   const edit = useRef(onEdit)
   edit.current = onEdit
@@ -194,7 +195,7 @@ export function Editor({ doc, editable, onSave, onEdit }: { doc: JSONContent; ed
 
   return (
     <div className="editor-box">
-      {editable && <Toolbar editor={editor} onNote={() => setNoting(true)} onLinkPage={() => setPicking(true)} onComment={() => setCommenting(commentTarget(editor))} />}
+      {editable && bar && createPortal(<Toolbar editor={editor} onNote={() => setNoting(true)} onLinkPage={() => setPicking(true)} onComment={() => setCommenting(commentTarget(editor))} />, bar)}
       <EditorContent editor={editor} onClick={(e) => {
         const id = (e.target as HTMLElement).closest?.('[data-comment]')?.getAttribute('data-comment') ?? ''
         setNote(id)
